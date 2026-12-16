@@ -5,7 +5,7 @@ pub mod rollback;
 pub mod safe_mode;
 pub mod types;
 
-pub use manager::{CrashRecoveryAction, RecoveryManager};
+pub use manager::{CrashRecoveryAction, CrashSummary, RecoveryManager};
 pub use policy::CrashPolicy;
 pub use quarantine::QuarantineStore;
 pub use rollback::{RollbackCoordinator, WidgetVersionBackup};
@@ -124,5 +124,32 @@ mod tests {
         let released = manager.release_quarantine("flaky").unwrap();
         assert!(released);
         assert!(!manager.is_quarantined("flaky"));
+    }
+
+    #[test]
+    fn test_fr007_quarantine_auto_expiry_and_crash_summary() {
+        let dir = tempdir().unwrap();
+        let mut policy = CrashPolicy::default();
+        policy.max_crashes = 2;
+        let mut manager = RecoveryManager::new(dir.path(), policy);
+
+        manager.handle_widget_crash("w_alpha", Some(1), 1000).unwrap();
+        manager.handle_widget_crash("w_alpha", Some(1), 2000).unwrap();
+        manager.handle_widget_crash("w_beta", Some(2), 2500).unwrap();
+
+        let summary = manager.crash_summary();
+        assert_eq!(summary.total_crashes, 3);
+        assert_eq!(summary.affected_widgets, 2);
+        assert_eq!(summary.active_quarantines, 1);
+
+        // Before TTL (5000ms), quarantine stays active
+        let released_early = manager.expire_old_quarantines(4000, 5000).unwrap();
+        assert!(released_early.is_empty());
+
+        // Past TTL (at 8000ms), w_alpha quarantine expires automatically
+        let released = manager.expire_old_quarantines(8000, 5000).unwrap();
+        assert_eq!(released, vec!["w_alpha".to_string()]);
+        assert!(!manager.is_quarantined("w_alpha"));
+        assert_eq!(manager.crash_summary().active_quarantines, 0);
     }
 }

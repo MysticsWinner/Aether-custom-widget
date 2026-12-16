@@ -1,6 +1,8 @@
 // Copyright (c) Aether Platform. Licensed under the MIT License.
 
+using CustomWidget.Dashboard.Models;
 using CustomWidget.Dashboard.Services;
+using CustomWidget.Dashboard.Services.Interfaces;
 using CustomWidget.Dashboard.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -92,5 +94,64 @@ public class MarketplaceViewModelTests
 
         Assert.IsFalse(package.IsInstalled, "Package IsInstalled flag should be false after uninstallation.");
         Assert.AreEqual("Install Package", package.ButtonText);
+    }
+
+    [TestMethod]
+    public async Task Test_MarketplaceViewModel_LoadCatalog_ParsesLiveIpcJsonResponse()
+    {
+        var stubIpc = new StubMarketplaceIpcService(
+            "{\"status\":\"ok\",\"results\":[{\"id\":\"gpu-gauge\",\"name\":\"Live GPU Telemetry Gauge\",\"version\":\"2.5.0\",\"author\":\"KernelLab\",\"category\":\"Monitoring\",\"rating\":4.95,\"downloads\":4200,\"verified\":true,\"description\":\"Direct3D VRAM tracker\"}]}");
+        var vm = new MarketplaceViewModel(stubIpc);
+
+        await vm.LoadCatalogAsync();
+
+        Assert.AreEqual(1, vm.FilteredPackages.Count);
+        Assert.AreEqual("gpu-gauge", vm.FilteredPackages[0].Id);
+        Assert.AreEqual("Live GPU Telemetry Gauge", vm.FilteredPackages[0].Name);
+        Assert.AreEqual(4200, vm.FilteredPackages[0].Downloads);
+        Assert.IsTrue(vm.StatusMessage.Contains("engine IPC"));
+    }
+
+    private sealed class StubMarketplaceIpcService : IAetherIpcService
+    {
+        private readonly string _marketplaceResponse;
+        public StubMarketplaceIpcService(string marketplaceResponse) => _marketplaceResponse = marketplaceResponse;
+
+        public bool IsConnected => true;
+        public string LastEngineVersion => "0.7.0";
+        public Task<EngineStatus?> GetStatusAsync(CancellationToken ct = default) => Task.FromResult<EngineStatus?>(null);
+        public Task<bool> PingAsync(CancellationToken ct = default) => Task.FromResult(true);
+        public Task<string> SendRawCommandAsync(string commandJson, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> LoadWidgetAsync(string manifestPath, CancellationToken ct = default) => Task.FromResult("{\"status\":\"ok\"}");
+        public Task<string> UnloadWidgetAsync(string widgetId, CancellationToken ct = default) => Task.FromResult("{\"status\":\"ok\"}");
+        public Task<string> SetThemeModeAsync(string mode, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ReloadAllAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ToggleDesktopWidgetAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> SetWidgetPositionAsync(string widgetId, int x, int y, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> SetWidgetLockAsync(string widgetId, bool locked, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ToggleWidgetLockAsync(string widgetId, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<List<WidgetInfo>> DiscoverWidgetsAsync(List<string>? searchPaths = null, CancellationToken ct = default) => Task.FromResult(new List<WidgetInfo>());
+        public Task<string> SearchMarketplaceAsync(string query, string? category = null, CancellationToken ct = default) => Task.FromResult(_marketplaceResponse);
+        public Task<string> CreateSnapshotAsync(string name, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ListSnapshotsAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> RestoreSnapshotAsync(string snapshotId, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> DeleteSnapshotAsync(string snapshotId, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ExportSnapshotAsync(string snapshotId, string path, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ImportSnapshotAsync(string path, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> GetSecurityAuditLogsAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> GetDiagnosticsAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> GetSubsystemHealthAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> GetCrashHistoryAsync(string? widgetId = null, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> GetLaunchModeAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ExitSafeModeAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> GetQuarantineListAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ReleaseQuarantineAsync(string widgetId, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ListWidgetsAsync(CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> UpdateWidgetDisplayOptionsAsync(string widgetId, double? opacity = null, double? scale = null, bool? locked = null, bool? enabled = null, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> QuickSwapWidgetAsync(string fromId, string toId, string mode = "position", CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> EnableWidgetAsync(string widgetId, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> DisableWidgetAsync(string widgetId, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> SetWidgetOpacityAsync(string widgetId, double opacity, CancellationToken ct = default) => Task.FromResult("{}");
+        public Task<string> ResetWidgetConfigAsync(string widgetId, CancellationToken ct = default) => Task.FromResult("{}");
     }
 }

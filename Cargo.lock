@@ -7,7 +7,6 @@ name = "aether_installer"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "thiserror",
  "tracing",
  "tracing-subscriber",
  "windows",
@@ -46,9 +45,9 @@ dependencies = [
  "serde_json",
  "theme_engine",
  "thiserror",
- "tokio",
  "tracing",
  "widget_parser",
+ "windows",
 ]
 
 [[package]]
@@ -60,9 +59,6 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 [[package]]
 name = "animation_engine"
 version = "0.7.0"
-dependencies = [
- "tracing",
-]
 
 [[package]]
 name = "anyhow"
@@ -186,12 +182,10 @@ name = "capability_broker"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "ipc_protocol",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
- "tokio",
  "tracing",
  "uuid",
 ]
@@ -232,11 +226,12 @@ name = "cloud_sync"
 version = "0.7.0"
 dependencies = [
  "anyhow",
+ "rand",
  "serde",
  "serde_json",
- "thiserror",
  "tokio",
  "tracing",
+ "windows",
 ]
 
 [[package]]
@@ -258,12 +253,10 @@ name = "config_manager"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "ipc_protocol",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
- "thiserror",
- "tokio",
  "tracing",
  "uuid",
 ]
@@ -311,7 +304,6 @@ name = "core_engine"
 version = "0.7.0"
 dependencies = [
  "ai_engine",
- "animation_engine",
  "anyhow",
  "async-trait",
  "capability_broker",
@@ -322,10 +314,8 @@ dependencies = [
  "event_recorder",
  "ipc_protocol",
  "layout_engine",
- "lua_runtime",
  "observability",
  "package_manager",
- "perf_monitor_widget",
  "plugin_runtime",
  "production_engine",
  "recovery_manager",
@@ -482,7 +472,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -506,7 +495,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror",
- "tokio",
  "tracing",
  "widget_parser",
  "widget_sdk",
@@ -537,7 +525,6 @@ dependencies = [
 name = "dock_launcher_widget"
 version = "0.7.0"
 dependencies = [
- "animation_engine",
  "anyhow",
  "serde",
  "serde_json",
@@ -592,15 +579,11 @@ name = "enterprise"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "ipc_protocol",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
- "thiserror",
- "tokio",
  "tracing",
- "uuid",
  "windows",
 ]
 
@@ -631,13 +614,9 @@ name = "event_recorder"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "ipc_protocol",
  "serde",
  "serde_json",
- "system_providers",
  "tempfile",
- "thiserror",
- "tokio",
  "tracing",
 ]
 
@@ -1225,7 +1204,6 @@ dependencies = [
  "system_providers",
  "thiserror",
  "tracing",
- "widget_sdk",
 ]
 
 [[package]]
@@ -1417,14 +1395,11 @@ version = "0.7.0"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
- "plugin_runtime",
  "rand",
  "serde",
  "serde_json",
  "sha2",
- "thiserror",
  "tracing",
- "widget_parser",
 ]
 
 [[package]]
@@ -1503,12 +1478,10 @@ version = "0.7.0"
 dependencies = [
  "anyhow",
  "blake3",
- "ipc_protocol",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
- "tokio",
  "tracing",
  "windows",
 ]
@@ -1545,13 +1518,10 @@ name = "production_engine"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "package_manager",
- "plugin_runtime",
  "reqwest",
  "serde",
  "serde_json",
  "sha2",
- "thiserror",
  "tokio",
  "tracing",
  "windows",
@@ -1628,15 +1598,12 @@ name = "recovery_manager"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "ipc_protocol",
  "package_manager",
  "serde",
  "serde_json",
  "tempfile",
- "thiserror",
  "tokio",
  "tracing",
- "windows",
 ]
 
 [[package]]
@@ -2139,7 +2106,6 @@ dependencies = [
  "ipc_protocol",
  "serde",
  "thiserror",
- "tokio",
  "tracing",
  "windows",
 ]
@@ -2186,6 +2152,7 @@ dependencies = [
  "crypto_stocks_widget",
  "dev_tools",
  "dock_launcher_widget",
+ "enterprise",
  "event_recorder",
  "hardware_pro_widget",
  "ipc_protocol",
@@ -2204,6 +2171,7 @@ dependencies = [
  "theme_engine",
  "tokio",
  "tracing",
+ "watchdog",
  "weather_particles_widget",
  "weather_widget",
  "widget_parser",
@@ -2217,8 +2185,6 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
- "thiserror",
- "tokio",
  "tracing",
  "windows",
 ]
@@ -2641,13 +2607,10 @@ name = "watchdog"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "ipc_protocol",
  "serde",
- "serde_json",
  "tempfile",
- "thiserror",
- "tokio",
  "tracing",
+ "windows",
 ]
 
 [[package]]
@@ -2706,7 +2669,6 @@ dependencies = [
  "serde",
  "thiserror",
  "toml",
- "tracing",
 ]
 
 [[package]]
@@ -2714,10 +2676,8 @@ name = "widget_sdk"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "ipc_protocol",
  "serde",
  "serde_json",
- "thiserror",
  "tracing",
 ]
 

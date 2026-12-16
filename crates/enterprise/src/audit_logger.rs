@@ -107,4 +107,24 @@ impl AuditLogger {
     pub fn chain(&self) -> &[AuditBlock] {
         &self.chain
     }
+
+    /// Queries audit blocks whose timestamps fall inclusively within `[start_ms, end_ms]`.
+    pub fn query_time_range(&self, start_ms: u64, end_ms: u64) -> Vec<&AuditBlock> {
+        self.chain
+            .iter()
+            .filter(|b| b.timestamp_ms >= start_ms && b.timestamp_ms <= end_ms)
+            .collect()
+    }
+
+    /// Exports the full audit log as pretty JSON only if the SHA-256 chain verifies intact.
+    pub fn export_verified_report(&self) -> Result<String, String> {
+        if !self.verify_chain() {
+            return Err(
+                "Audit chain integrity verification failed; tampered log cannot be exported"
+                    .to_string(),
+            );
+        }
+        serde_json::to_string_pretty(&self.chain)
+            .map_err(|e| format!("Failed to serialize verified audit report: {e}"))
+    }
 }

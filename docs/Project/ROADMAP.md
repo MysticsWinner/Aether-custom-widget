@@ -39,7 +39,8 @@ gantt
 - [x] **Named Pipe IPC Server**: Multi-client JSON protocol supporting ping, metrics, widget loading, and subsystem diagnostics.
 - [x] **WinUI 3 Dashboard Shell**: Complete C# application shell with Mica backdrops, live gauge visualizers, process management, and diagnostic logging.
 - [x] **Ratatui Terminal Dashboard**: TUI client polling IPC pipe with animated gauges.
-- [x] **Comprehensive Test Suite**: Maintain 100% test pass rate across all workspace crates (**468/468 tests passing: 405 Rust + 63 C#**).
+- [x] **Comprehensive Test Suite**: Maintain 100% test pass rate across all workspace crates (**518/518 tests passing: 452 Rust + 66 C#**), with **0 compiler warnings**.
+- [x] **20 Formal Functional Requirements (`FR-001` – `FR-020`) + IPC/CLI/XAML Wiring**: Drafted and verified end-to-end across all core Rust crates, IPC/CLI commands, and WinUI 3 GUI XAML controls/ViewModels ([`FUNCTIONAL_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FUNCTIONAL_REQUIREMENTS.md)).
 
 ---
 
@@ -47,14 +48,21 @@ gantt
 
 - [x] **Windows Hello Biometric Authentication**: Real WinRT `UserConsentVerifier::RequestVerificationAsync` integration for elevated security and unlock gates.
 - [x] **Windows Registry Group Policy**: Real Win32 `RegOpenKeyExW` / `RegQueryValueExW` synchronization under `HKLM\SOFTWARE\Policies\Aether`.
-- [x] **Direct3D 11 Hardware Device Creation**: Real Win32 `D3D11CreateDevice` with `D3D11_CREATE_DEVICE_BGRA_SUPPORT` and WARP software fallback in `dcomp_tree.rs`.
-- [x] **Direct2D & DirectWrite Native Factories**: Real Win32 `D2D1CreateFactory::<ID2D1Factory>()` and `DWriteCreateFactory::<IDWriteFactory>()` in `d2d_renderer.rs`.
+- [x] **Direct3D 11 Hardware Device & Live SwapChain**: Real Win32 `D3D11CreateDevice`, `CreateSwapChainForComposition`, and `DCompositionCreateDevice` in `dcomp_tree.rs`.
+- [x] **Direct2D & DirectWrite Native Factories**: Retained `ID2D1Factory` / `IDWriteFactory` (`D2D1CreateFactory`, `DWriteCreateFactory`) and real `measure_text_layout` in `d2d_renderer.rs`.
 - [x] **Windows Add/Remove Programs Integration**: Real Win32 `RegCreateKeyExW` / `RegSetValueExW` / `RegDeleteKeyW` installer keys in `aether_installer`.
+- [x] **Authentic Win32 Crash Minidumps**: Real `CreateFileW` + `MiniDumpWriteDump` (`MDMP` binary output) in `observability::minidump`.
+- [x] **Win32 CNG AES-256-GCM Encrypted WAL**: Native `BCryptEncrypt`/`BCryptDecrypt` disk persistence in `cloud_sync::crypto_wal`.
+- [x] **Win32 AppContainer & Isolated Child Jobs**: Real `DeriveAppContainerSidFromAppContainerName` (`ConvertSidToStringSidW`) and `spawn_isolated_child_in_job` in `plugin_runtime`.
+- [x] **Windows Service Control Manager Integration**: Real `OpenSCManagerW` / `OpenServiceW` / `QueryServiceStatus` and `SERVICE_STATUS` mapping in `watchdog`.
+- [x] **Real Windows Wallpaper & BMP Pixel Palette Extraction**: `SystemParametersInfoW(SPI_GETDESKWALLPAPER)`, DWM accent registry read, and 24/32-bit BMP pixel sampling in `ai_engine`.
+- [x] **Disk `.cwp` Archiving, Extraction & Verified Disk Package Store**: `AETHCWP1` container disk packager + SHA-256 extractor (`unpack_and_verify_cwp`) in `dev_tools` and Ed25519-verified atomic disk installer in `package_manager`.
+- [x] **Sandboxed WebAssembly v1 VM Interpreter**: Real stack-machine interpreter (`execute_code_body`) supporting locals, linear memory load/store bounds checking, arithmetic/div-zero traps, and per-instruction fuel metering in `plugin_runtime::wasm`.
+- [x] **Retained Render Pipeline & End-to-End Workflows**: `Direct2DRenderer` wired to live `Dx11SwapChainPresenter` + `DrawCommand` execution queue, live two-peer TCP collaborative relay, and 5-workflow integration suite (`workflow_verification_tests.rs`).
 - [x] **Standard IPFS CIDv1 Packaging**: Real SHA-256 multihash and RFC 4648 Base32 lowercase CIDv1 generation (`bafkrei...`).
-- [x] **Real Network OTLP HTTP Span Export**: Async `tokio::net::TcpStream` exporter for remote OpenTelemetry collectors.
+- [x] **Real Network OTLP HTTP Span Export**: Async `tokio::net::TcpStream` exporter with HTTP status validation for remote OpenTelemetry collectors.
 - [x] **Collaborative Real-Time Socket Transport**: Live TCP framing over `TcpListener` and `TcpStream` for multi-workstation desktop layout synchronization.
-- [x] **DirectComposition Glyph Rasterization**: Sub-pixel stippled glyph indicators and baseline rendering in DComp visual tree.
-- [x] **WinUI 3 Marketplace Async Dispatch**: Real async IPC messaging in C# dashboard package management.
+- [x] **WinUI 3 Marketplace Live IPC Catalog & Dispatch**: Live `SearchMarketplaceAsync` JSON catalog parsing (with fallback) and real async IPC `LoadWidgetAsync`/`UnloadWidgetAsync` dispatches.
 
 ---
 

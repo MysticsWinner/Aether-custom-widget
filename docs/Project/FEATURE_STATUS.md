@@ -19,10 +19,10 @@
 
 | Crate / Subsystem | Status | Test Coverage | Key Evidence & Implementation Notes |
 |---|---|---|---|
-| **`core_engine`** | ✅ **Completed** | 92 tests | Full lifecycle state machine (`new` → `start` → `tick` → `pause` → `resume` → `stop`), desktop overlay window, DirectComposition/Direct2D render host, Named Pipe IPC server, and WorkerW HWND integration. |
-| **`system_providers`** | ✅ **Completed** | 22 tests | Real Win32 API collectors (`CpuProvider`, `MemoryProvider`, `GpuProvider`, `NetProvider`, `BatteryProvider`, `WasapiAudioProvider`, `NetworkDiagnosticsProvider`, `CryptoStocksProvider`) + `SharedTelemetryCache` ("Collect Once, Publish Everywhere"). |
-| **`widget_sdk`** | ✅ **Completed** | 29 tests | 6-pillar `WidgetLifecycle` trait, `BatchRenderCanvas`, `RenderCanvas`, `ContrastGuard` (WCAG 2.1 compliance), `AdaptiveRefreshScheduler`, reactive signals, LRU resource cache, FrameArena, SVG parser, and `PerformanceBudget`. |
-| **`perf_monitor_widget`** | ✅ **Completed** | 6 tests | Built-in system performance monitor widget (CPU%, GPU%, RAM used/free, sparkline graphs, glassmorphic card). |
+| **`core_engine`** | ✅ **Completed** | 104 tests | Full lifecycle state machine (`new` → `start` → `tick` → `pause` → `resume` → `stop`), desktop overlay window, retained Direct2D/DirectWrite (`measure_text_layout`), `Direct2DRenderer` live `Dx11SwapChainPresenter` (`CreateSwapChainForComposition` + `IDCompositionDevice`) & `DrawCommand` execution queue, Named Pipe IPC server (including `EvaluateTelemetryAlerts`, `CheckNetworkFirewall`, `ValidateWidgetManifest`, `LintWidgetDirectory`), and WorkerW HWND integration. |
+| **`system_providers`** | ✅ **Completed** | 29 tests | Real Win32 API collectors (`CpuProvider`, `MemoryProvider`, `GpuProvider`, `NetProvider`, `BatteryProvider`, `WasapiAudioProvider`, `NetworkDiagnosticsProvider`, `CryptoStocksProvider`), `TelemetryAlertEvaluator` (`alerts.rs`), and `SharedTelemetryCache` ("Collect Once, Publish Everywhere"). |
+| **`widget_sdk`** | ✅ **Completed** | 36 tests | 6-pillar `WidgetLifecycle` trait, `BatchRenderCanvas`, `RenderCanvas`, `ContrastGuard` (WCAG 2.1 compliance), `AdaptiveRefreshScheduler`, reactive signals, `FileSettingsStore` atomic disk persistence, LRU resource cache, FrameArena, SVG parser, and `PerformanceBudget`. |
+| **`perf_monitor_widget`** | ✅ **Completed** | 7 tests | Built-in system performance monitor widget (CPU%, GPU%, RAM used/free, sparkline graphs, glassmorphic card). |
 | **`weather_widget`** | ✅ **Completed** | 3 tests | Multi-city meteorological forecast widget with temperature, atmospheric conditions, and vector weather glyphs. |
 | **`network_monitor_widget`** | ✅ **Completed** | 3 tests | Network adapter bandwidth throughput monitor with real-time octet transmission rates and activity telemetry. |
 | **`ai_assistant_widget`** | ✅ **Completed** | 3 tests | Conversational desktop AI assistant widget with natural language intent dispatch, streaming token preview, and quick actions. |
@@ -31,35 +31,36 @@
 | **`dock_launcher_widget`** | ✅ **Completed** | 3 tests | Dynamic desktop application dock with spring magnification physics, running process indicator dots, and interactive hit testing. |
 | **`weather_particles_widget`** | ✅ **Completed** | 2 tests | Real-time atmospheric particle simulation widget (rain, snowfall, embers) driven by physics vectors and alpha blending. |
 | **`crypto_stocks_widget`** | ✅ **Completed** | 2 tests | Financial asset ticker widget with multi-currency quotes, percent change badges, and trend sparklines. |
-| **`widget_parser`** | ✅ **Completed** | 3 tests | TOML manifest parsing (`WidgetManifest`, `WidgetElement`), `DeclarativeWidgetSpec` manifest-driven declarative widgets. |
-| **`ipc_protocol`** | ✅ **Completed** | 16 tests | Shared IPC protocol schema (`ControlCommand` with 60+ variants, `MetricPayload`, shared-memory seqlock buffers, multi-reader circular queues). |
-| **`plugin_runtime`** | ✅ **Completed** | 9 tests | AppContainer sandboxing supervisor, API version compatibility guard, process isolation, and memory enforcement. |
-| **`layout_engine`** | ✅ **Completed** | 4 tests | `taffy` Flexbox layout computation, DPI scaling factors, and persistent `WidgetPositionStore`. |
-| **`theme_engine`** | ✅ **Completed** | 13 tests | 12-category `DesignTokens` system, `MaterialEngine` (Mica, Acrylic, Glass fallback), `TypographyEngine`, hot-reload watcher. |
-| **`animation_engine`** | ✅ **Completed** | 4 tests | Spring physics simulation (Hooke's law, damping ratio), easing curves, and timeline scheduling. |
-| **`lua_runtime`** | ✅ **Completed** | 4 tests | Sandboxed Lua 5.4 scripting host with hot code reload, restricted environment, and safe telemetry bindings. |
-| **`package_manager`** | ✅ **Completed** | 12 tests | NPM-style widget package manager, Ed25519 signature verification, manifest validation, marketplace catalog, and authentic standard IPFS raw+sha2-256 Base32 CIDv1 (`bafkrei...`) generator. |
-| **`cloud_sync`** | ✅ **Completed** | 7 tests | Vector clocks & Lamport CRDT conflict resolution, AES-256-GCM encryption, SQLite WAL offline cache, and CollaborativeSession sync. |
-| **`ai_engine`** | 🔶 **Functional Skeleton** | 23 tests | Synthetic layout/theme/widget synthesis, wallpaper color extraction, performance advisor, voice intent parser, Windows Copilot manifest generator, and offline heuristic intent inference. Full neural ONNX Runtime (`ort`) and Whisper STT are staged behind future model runtime bindings. |
+| **`widget_parser`** | ✅ **Completed** | 4 tests | TOML manifest parsing (`WidgetManifest`, `WidgetElement`), strict schema validator (`WidgetManifest::validate`), and `DeclarativeWidgetSpec` manifest-driven declarative widgets. |
+| **`ipc_protocol`** | ✅ **Completed** | 20 tests | Shared IPC protocol schema (`ControlCommand` & `DomainCommand` across 12 domains, `EvaluateTelemetryAlerts`, `CheckNetworkFirewall`, `ValidateWidgetManifest`, `LintWidgetDirectory`, `MetricPayload`, shared-memory seqlock buffers, multi-reader circular queues). |
+| **`plugin_runtime`** | ✅ **Completed** | 16 tests | AppContainer SID derivation (`DeriveAppContainerSidFromAppContainerName`), isolated child process spawning (`spawn_isolated_child_in_job`), JobObject CPU/RAM caps, API version compatibility guard, and real WebAssembly v1 stack-machine interpreter (`execute_code_body`, registered function dispatch) with bounds checking and fuel metering. |
+| **`layout_engine`** | ✅ **Completed** | 5 tests | `taffy` Flexbox layout computation, `GridSnapAligner` collision resolution, DPI scaling factors, and persistent `WidgetPositionStore`. |
+| **`theme_engine`** | ✅ **Completed** | 14 tests | 12-category `DesignTokens` system, JSON export/import & token diffing (`diff_tokens`), `MaterialEngine` (Mica, Acrylic, Glass fallback), `TypographyEngine`, hot-reload watcher. |
+| **`animation_engine`** | ✅ **Completed** | 5 tests | Spring physics simulation (Hooke's law, damping ratio), easing curves, parametric `CubicBezier` Newton-Raphson solver, and timeline scheduling. |
+| **`lua_runtime`** | ✅ **Completed** | 6 tests | Sandboxed Lua 5.4 scripting host with hot code reload, instruction-count loop abortion hooks (`execute_with_instruction_limit`), restricted environment, and safe telemetry bindings. |
+| **`package_manager`** | ✅ **Completed** | 15 tests | NPM-style widget package manager, Ed25519 signature verification (`install_verified_archive` atomic disk store under `%LOCALAPPDATA%\Aether\packages`), manifest validation, marketplace catalog + topological dependency planner (`plan_install_order`), and authentic standard IPFS raw+sha2-256 Base32 CIDv1 (`bafkrei...`) generator. |
+| **`cloud_sync`** | ✅ **Completed** | 13 tests | Vector clocks & Lamport CRDT conflict resolution, real Win32 CNG `BCryptEncrypt`/`BCryptDecrypt` AES-256-GCM encryption (`crypto_wal`), atomic encrypted disk WAL persistence, live two-peer TCP sync relay (`relay_frame_over_tcp`), and `CollaborativeSession` sync with stale-peer eviction & conflict counters. |
+| **`ai_engine`** | 🔶 **Functional Skeleton** | 26 tests | Synthetic layout/theme/widget synthesis, real Windows wallpaper path (`SPI_GETDESKWALLPAPER`) + DWM accent + 24/32-bit BMP pixel palette extraction with WCAG contrast check, performance advisor, voice intent parser, Windows Copilot manifest generator, and `IntentClassifier` heuristic inference. Full neural ONNX Runtime (`ort`) and Whisper STT are staged behind future model runtime bindings. |
 | **`production_engine`** | ✅ **Completed** | 17 tests | Security audits, stress testing harness, chaos engineering injector, auto-updater framework, and release suite. |
-| **`installer`** | ✅ **Completed** | 5 tests | Setup wizard, local deployment packaging (`%LOCALAPPDATA%\Aether\bin`), and Add/Remove Programs uninstall registry keys. |
-| **`dashboard_tui`** | ✅ **Completed** | Executable | Ratatui terminal dashboard connecting over IPC pipe with animated gauges and real-time telemetry. |
-| **`recovery_manager`** | ✅ **Completed** | 7 tests | Crash loop detection, circuit breaker, Safe Mode sentinel, widget quarantine, and automated rollback. |
-| **`config_manager`** | ✅ **Completed** | 11 tests | Transactional atomic config persistence, 5-gen rolling backup rotation, snapshot manager, and activity profile manager. |
-| **`capability_broker`** | ✅ **Completed** | 7 tests | Permission broker, runtime capability tokens, `GrantStore`, `WidgetFirewall`, BLAKE3 binary integrity, and `MemoryGuard`. |
-| **`watchdog`** | ✅ **Completed** | 4 tests | Two-process heartbeat supervisor (`aether_watchdog.exe`), monitoring engine pings every 1s and auto-restarting on failure. |
-| **`event_recorder`** | ✅ **Completed** | 2 tests | Ring-buffer system event recorder (10k capacity), export/import file persistence, and time-travel replay engine. |
-| **`observability`** | ✅ **Completed** | 10 tests | Prometheus text format exporter, ETW event provider, minidump writer (`MiniDumpWriteDump` `.dmp`), distributed tracing context, FlameGraph `.folded` stack profiler, and asynchronous OTLP HTTP span exporter. |
-| **`dev_tools`** | ✅ **Completed** | 8 tests | File-watcher hot-reloader (`DevHotReloader`), layout grid overlay (`LayoutGridOverlay`), `WidgetInspector`, scaffolding generator, and authentic SHA-256 verified `.cwp` container packager. |
-| **`enterprise`** | ✅ **Completed** | 5 tests | Native Windows Registry Group Policy reader (`HKLM\SOFTWARE\Policies\Aether` via `RegOpenKeyExW`/`RegQueryValueExW`), SHA-256 append-only audit logger, WAM/Kerberos SSO token validation, and real WinRT `UserConsentVerifier` Windows Hello authentication gate. |
-| **`tests` (Integration & Audit)** | ✅ **Completed** | 31 tests | Full integration suite (`integration_tests`, `interface_tests`, `system_tests`, `master_release_audit_tests`). |
+| **`installer`** | ✅ **Completed** | 6 tests | Setup wizard, local deployment packaging (`%LOCALAPPDATA%\Aether\bin`), and Add/Remove Programs uninstall registry keys (`RegCreateKeyExW`/`RegDeleteKeyW`). |
+| **`dashboard_tui`** | ✅ **Completed** | 2 tests | Ratatui terminal dashboard connecting over IPC pipe with animated gauges and real-time telemetry. |
+| **`recovery_manager`** | ✅ **Completed** | 8 tests | Crash loop detection, circuit breaker, Safe Mode sentinel, widget quarantine with TTL expiry (`expire_old_quarantines`, `crash_summary`), and automated rollback. |
+| **`config_manager`** | ✅ **Completed** | 12 tests | Transactional atomic config persistence, 5-gen rolling backup rotation, snapshot manager with diff comparison & SHA-256 checksums, and activity profile manager. |
+| **`capability_broker`** | ✅ **Completed** | 8 tests | Permission broker, runtime capability tokens, `GrantStore`, `WidgetFirewall` & `NetworkPolicyFirewall` (domain allowlist + sliding-window rate limiter), BLAKE3 binary integrity, and `MemoryGuard`. |
+| **`watchdog`** | ✅ **Completed** | 7 tests | Two-process heartbeat supervisor (`aether_watchdog.exe`), exponential restart backoff & circuit breaker, and real Windows SCM query/status mapping (`OpenSCManagerW`/`QueryServiceStatus`/`SERVICE_STATUS`). |
+| **`event_recorder`** | ✅ **Completed** | 3 tests | Ring-buffer system event recorder (10k capacity), filtered time-window queries, JSONL export, export/import file persistence, and time-travel replay engine. |
+| **`observability`** | ✅ **Completed** | 14 tests | Prometheus text format exporter, ETW event provider, authentic Win32 `MiniDumpWriteDump` (`.dmp` MDMP), distributed tracing context, FlameGraph `.folded` stack profiler, and live HTTP-status-checked OTLP span exporter with batch flush thresholds & export counters. |
+| **`dev_tools`** | ✅ **Completed** | 12 tests | File-watcher hot-reloader (`DevHotReloader`), layout grid overlay (`LayoutGridOverlay`), `WidgetInspector`, scaffolding generator, static security/structure widget linter (`lint_widget_directory`), `aether widget lint` / `aether widget validate` CLI handlers, and disk `.cwp` binary archive builder & SHA-256 extractor (`package_cwp_to_disk`, `unpack_and_verify_cwp`). |
+| **`enterprise`** | ✅ **Completed** | 6 tests | Native Windows Registry Group Policy reader (`HKLM\SOFTWARE\Policies\Aether` via `RegOpenKeyExW`/`RegQueryValueExW`), SHA-256 append-only audit logger with time-range query & verified export, WAM/Kerberos SSO token validation, and real WinRT `UserConsentVerifier` Windows Hello authentication gate. |
+| **`tests` (Integration & Workflows)** | ✅ **Completed** | 36 tests | Full integration & end-to-end verification suites (`integration_tests`, `interface_tests`, `system_tests`, `master_release_audit_tests`, `workflow_verification_tests`). |
 
 ---
 
 ## Comprehensive Test Suite Status
-- **Rust Backend Workspace Tests**: **403 / 403 tests passing** (`cargo test --workspace`).
-- **WinUI 3 GUI & C# SDK MSTest Suite**: **63 / 63 tests passing** (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`).
-- **Total Combined Test Count**: **466 / 466 tests passing** (100% pass rate).
+- **Rust Backend Workspace Tests**: **452 / 452 tests passing** (`cargo test --workspace`; zero `cargo check --workspace --all-targets` warnings).
+- **WinUI 3 GUI & C# SDK MSTest Suite**: **66 / 66 tests passing** (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`).
+- **Total Combined Test Count**: **518 / 518 tests passing** (100% pass rate).
+- **Functional Requirements (`FR-001` – `FR-020`)**: All 20 drafted requirements implemented and verified in [`FUNCTIONAL_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FUNCTIONAL_REQUIREMENTS.md).
 
 ---
 
@@ -73,17 +74,17 @@
 | **Design Tokens Page**| ✅ **Completed** | `DesignTokensPage.xaml` / `DesignTokensViewModel.cs` interactive resolution & visual inspection of 12-category design token hierarchy (`Colors`, `Typography`, `Materials`, `Motion`). |
 | **Profiles Page** | ✅ **Completed** | `ProfilesPage.xaml` / `ProfilesViewModel.cs` activity profile switcher (`Coding`, `Gaming`, `Minimalist`, `Battery Saver`, `Creative Studio`) with live target FPS & material spec badges. |
 | **AI Composer Page** | ✅ **Completed** | `AiComposerPage.xaml` / `AiComposerViewModel.cs` natural language workstation layout synthesis with theme recommendations, material spec previews, resource footprints, preset chips. |
-| **Marketplace Page** | ✅ **Completed** | `MarketplacePage.xaml` / `MarketplaceViewModel.cs` cryptographically verified widget package store, Ed25519 signature validation, capability inspector, `FilteredPackages` real-time search, category filtering, and real IPC `LoadWidgetAsync` / `UnloadWidgetAsync` install actions. |
+| **Marketplace Page** | ✅ **Completed** | `MarketplacePage.xaml` / `MarketplaceViewModel.cs` cryptographically verified widget package store, Ed25519 signature validation, live IPC `SearchMarketplaceAsync` JSON catalog loading (with offline fallback), capability inspector, `FilteredPackages` real-time search, category filtering, and real IPC `LoadWidgetAsync` / `UnloadWidgetAsync` install actions. |
 | **Snapshots Page** | ✅ **Completed** | `SnapshotsPage.xaml` / `SnapshotsViewModel.cs` transactional configuration snapshot backups, 1-click restore, deletion, invariant timestamp formatting, and export/import. |
 | **Security Page** | ✅ **Completed** | `SecurityPage.xaml` / `SecurityViewModel.cs` AppContainer sandbox process boundary visualizer, capability token manifest table, Job Object resource limits, and audit log stream. |
 | **Services Page** | ✅ **Completed** | `ServicesPage.xaml` / `ServicesViewModel.cs` subsystem worker daemon supervisor interface for dynamic start/stop operations. |
 | **Performance Page** | ✅ **Completed** | `PerformancePage.xaml` / `PerformanceViewModel.cs` frame timing and memory budget profiling. |
-| **Diagnostics Page** | ✅ **Completed** | `DiagnosticsPage.xaml` / `DiagnosticsPage.xaml.cs` with real-time CPU/RAM timeline charts, Process Manager (`ProcessManagerService`), and Event Log Stream (`LogCollectorService`). |
-| **Widgets Page** | ✅ **Completed** | Widget listing, load/unload controls, Quick Settings Flyout (Opacity Slider, Enable Toggle, Lock Toggle, Reset Button, Detailed Settings Dialog), QuickSwap controls, IPC list refresh. |
+| **Diagnostics Page** | ✅ **Completed** | `DiagnosticsPage.xaml` / `DiagnosticsViewModel.cs` with real-time CPU/RAM timeline charts, Process Manager (`ProcessManagerService`), live log search filter (`LogSearchBox` / `FilteredEntries`), IPC `CommandHistoryBox`, `ExportLogsToText` export button, and Event Log Stream (`LogCollectorService`). |
+| **Widgets Page** | ✅ **Completed** | Widget listing, load/unload controls, Quick Settings Flyout (Opacity Slider, Enable Toggle, Lock Toggle, Reset Button, Detailed Settings Dialog), toolbar batch controls (`LockAllBtn`, `UnlockAllBtn`, `ResetAllOpacityBtn`), QuickSwap controls, IPC list refresh. |
 | **Settings & About**| ✅ **Completed** | Theme mode selection (live WinUI 3 `ElementTheme` + IPC sync), polling interval slider, feature toggle switches, version credits. |
 | **Widget Settings** | ✅ **Completed** | `WidgetSettingsService.cs` per-widget JSON options persistence under `%LOCALAPPDATA%\Aether\widget_settings\<widget_id>.json` + IPC sync. |
 | **Memory Manager** | ✅ **Completed** | `MemoryManagerService.cs` Win32 `SetProcessWorkingSetSize` RAM working set trimming, forced GC disposal, automatic child process tree shutdown. |
-| **GUI Test Suite** | ✅ **Completed** | `src_gui/CustomWidget.Dashboard.Tests` automated C# MSTest suite with 28 unit tests covering ViewModels, IPC, `WidgetSettingsService`, and memory management. |
+| **GUI Test Suite** | ✅ **Completed** | `src_gui/CustomWidget.Dashboard.Tests` automated C# MSTest suite with 66 passing unit tests covering ViewModels, IPC, `WidgetSettingsService`, and memory management. |
 | **NamedPipeClient** | ✅ **Completed** | Async `NamedPipeClientStream` wrapper with timeout and reconnection logic. |
 
 ---

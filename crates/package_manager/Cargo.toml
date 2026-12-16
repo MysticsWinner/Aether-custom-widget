@@ -6,13 +6,10 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
-widget_parser = { path = "../widget_parser" }
-plugin_runtime = { path = "../plugin_runtime" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ed25519-dalek = { workspace = true }
 rand = { workspace = true }
 sha2 = "0.10"
-thiserror.workspace = true
 anyhow.workspace = true
 tracing.workspace = true

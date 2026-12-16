@@ -231,6 +231,51 @@ impl MarketplaceCatalog {
         Ok(pin)
     }
 
+    /// Registers or replaces a package entry in the marketplace catalog.
+    pub fn add_package(&mut self, pkg: WidgetPackage) {
+        self.packages.insert(pkg.id.clone(), pkg);
+    }
+
+    /// Computes a deterministic dependency-first install plan for `root_id`, rejecting missing
+    /// packages and cyclic dependency graphs.
+    pub fn plan_install_order(&self, root_id: &str) -> Result<Vec<String>, String> {
+        let mut visiting = std::collections::HashSet::new();
+        let mut visited = std::collections::HashSet::new();
+        let mut order = Vec::new();
+        self.visit_install_dfs(root_id, &mut visiting, &mut visited, &mut order)?;
+        Ok(order)
+    }
+
+    fn visit_install_dfs(
+        &self,
+        pkg_id: &str,
+        visiting: &mut std::collections::HashSet<String>,
+        visited: &mut std::collections::HashSet<String>,
+        order: &mut Vec<String>,
+    ) -> Result<(), String> {
+        if visited.contains(pkg_id) {
+            return Ok(());
+        }
+        if !visiting.insert(pkg_id.to_string()) {
+            return Err(format!("Circular dependency cycle detected involving '{pkg_id}'"));
+        }
+        let pkg = self
+            .packages
+            .get(pkg_id)
+            .ok_or_else(|| format!("Package '{pkg_id}' not found in marketplace catalog"))?;
+
+        let mut deps: Vec<&String> = pkg.dependencies.keys().collect();
+        deps.sort();
+        for dep in deps {
+            self.visit_install_dfs(dep, visiting, visited, order)?;
+        }
+
+        visiting.remove(pkg_id);
+        visited.insert(pkg_id.to_string());
+        order.push(pkg_id.to_string());
+        Ok(())
+    }
+
     /// Verifies a downloaded `.cwp` archive byte slice against the catalog's pinned IPFS `CIDv1`.
     pub fn verify_ipfs_package(&self, package_id: &str, archive_bytes: &[u8]) -> bool {
         match self.ipfs_pins.get(package_id) {
@@ -314,5 +359,37 @@ mod tests {
         assert_eq!(pin.gateway_urls.len(), 3);
         assert!(catalog.verify_ipfs_package("weather-pro", cwp_archive));
         assert!(!catalog.verify_ipfs_package("weather-pro", b"tampered_archive"));
+    }
+
+    #[test]
+    fn test_fr014_marketplace_topological_install_order_and_cycle_detection() {
+        let mut catalog = MarketplaceCatalog::new();
+
+        let core_lib = WidgetPackage::new("core-icons", "Core Icons", "1.0.0", "Aether");
+        let mut chart_lib = WidgetPackage::new("chart-kit", "Chart Kit", "1.1.0", "Aether");
+        chart_lib
+            .dependencies
+            .insert("core-icons".to_string(), "1.0.0".to_string());
+        let mut app_pkg = WidgetPackage::new("net-suite", "Net Suite", "2.0.0", "Aether");
+        app_pkg
+            .dependencies
+            .insert("chart-kit".to_string(), "1.1.0".to_string());
+
+        catalog.add_package(core_lib);
+        catalog.add_package(chart_lib);
+        catalog.add_package(app_pkg);
+
+        let plan = catalog.plan_install_order("net-suite").unwrap();
+        assert_eq!(plan, vec!["core-icons", "chart-kit", "net-suite"]);
+
+        // Introduce cycle: core-icons -> net-suite
+        let mut cyclic = WidgetPackage::new("core-icons", "Core Icons", "1.0.0", "Aether");
+        cyclic
+            .dependencies
+            .insert("net-suite".to_string(), "2.0.0".to_string());
+        catalog.add_package(cyclic);
+
+        let cycle_err = catalog.plan_install_order("net-suite").unwrap_err();
+        assert!(cycle_err.contains("Circular dependency"));
     }
 }

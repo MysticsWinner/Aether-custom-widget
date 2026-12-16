@@ -261,4 +261,80 @@ mod tests {
         assert_eq!(timeline.active_count(), 0);
         assert!(timeline.is_all_finished());
     }
+
+    #[test]
+    fn test_fr004_cubic_bezier_custom_easing_and_interpolation() {
+        let ease = CubicBezier::new(0.42, 0.0, 0.58, 1.0);
+        assert!((ease.evaluate(0.0) - 0.0).abs() < 1e-4);
+        assert!((ease.evaluate(1.0) - 1.0).abs() < 1e-4);
+        let mid = ease.evaluate(0.5);
+        assert!((mid - 0.5).abs() < 0.02);
+
+        let val = ease.interpolate_f32(100.0, 200.0, 0.5);
+        assert!((val - 150.0).abs() < 2.0);
+    }
+}
+
+/// Parametric CSS-style cubic-bezier easing curve `(x1, y1, x2, y2)` (`FR-004`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CubicBezier {
+    pub x1: f32,
+    pub y1: f32,
+    pub x2: f32,
+    pub y2: f32,
+}
+
+impl CubicBezier {
+    pub fn new(x1: f32, y1: f32, x2: f32, y2: f32) -> Self {
+        Self {
+            x1: x1.clamp(0.0, 1.0),
+            y1,
+            x2: x2.clamp(0.0, 1.0),
+            y2,
+        }
+    }
+
+    fn sample_curve_x(&self, t: f32) -> f32 {
+        let inv = 1.0 - t;
+        3.0 * inv * inv * t * self.x1 + 3.0 * inv * t * t * self.x2 + t * t * t
+    }
+
+    fn sample_curve_y(&self, t: f32) -> f32 {
+        let inv = 1.0 - t;
+        3.0 * inv * inv * t * self.y1 + 3.0 * inv * t * t * self.y2 + t * t * t
+    }
+
+    fn sample_derivative_x(&self, t: f32) -> f32 {
+        let inv = 1.0 - t;
+        3.0 * inv * inv * self.x1
+            + 6.0 * inv * t * (self.x2 - self.x1)
+            + 3.0 * t * t * (1.0 - self.x2)
+    }
+
+    /// Evaluates eased progress for normalized time `x` in `0.0..=1.0` using Newton-Raphson solving.
+    pub fn evaluate(&self, x: f32) -> f32 {
+        let x = x.clamp(0.0, 1.0);
+        if x == 0.0 || x == 1.0 {
+            return x;
+        }
+        let mut t = x;
+        for _ in 0..8 {
+            let err = self.sample_curve_x(t) - x;
+            if err.abs() < 1e-5 {
+                break;
+            }
+            let d = self.sample_derivative_x(t);
+            if d.abs() < 1e-6 {
+                break;
+            }
+            t = (t - err / d).clamp(0.0, 1.0);
+        }
+        self.sample_curve_y(t)
+    }
+
+    /// Interpolates between `start` and `end` at normalized progress `t` using this Bezier curve.
+    pub fn interpolate_f32(&self, start: f32, end: f32, t: f32) -> f32 {
+        let eased = self.evaluate(t);
+        start + (end - start) * eased
+    }
 }

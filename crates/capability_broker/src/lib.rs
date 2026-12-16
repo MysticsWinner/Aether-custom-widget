@@ -4,7 +4,7 @@ pub mod grant_store;
 pub mod token;
 
 pub use broker::CapabilityBroker;
-pub use firewall::WidgetFirewall;
+pub use firewall::{NetworkPolicyFirewall, WidgetFirewall};
 pub use grant_store::GrantStore;
 pub use token::{CapabilityError, CapabilityToken, CapabilityType, GrantDecision};
 
@@ -141,5 +141,22 @@ mod tests {
             WidgetFirewall::validate_access(&token, &CapabilityType::ShellExecute, 1500),
             Err(CapabilityError::Forbidden(_))
         ));
+    }
+
+    #[test]
+    fn test_fr008_network_policy_firewall_allowlist_and_rate_limit() {
+        let mut fw = NetworkPolicyFirewall::new();
+        fw.allow_domain("weather_widget", "open-meteo.com");
+
+        // Exact & subdomain match allowed; arbitrary hosts rejected
+        assert!(fw.check_rate_limited_request("weather_widget", "api.open-meteo.com", 10_000, 2).is_ok());
+        assert!(fw.check_rate_limited_request("weather_widget", "evil.example.org", 10_100, 2).is_err());
+
+        // Second request inside 60s window succeeds; third exceeds max_per_minute=2
+        assert!(fw.check_rate_limited_request("weather_widget", "open-meteo.com", 20_000, 2).is_ok());
+        assert!(fw.check_rate_limited_request("weather_widget", "open-meteo.com", 30_000, 2).is_err());
+
+        // After 60s window slides past 10_000 + 60_000, capacity opens again
+        assert!(fw.check_rate_limited_request("weather_widget", "open-meteo.com", 75_000, 2).is_ok());
     }
 }

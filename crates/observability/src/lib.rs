@@ -53,6 +53,34 @@ mod tests {
     }
 
     #[test]
+    fn test_minidump_writer_produces_authentic_mdmp_binary() {
+        let dir = tempdir().unwrap();
+        let writer = MinidumpWriter::new(dir.path());
+
+        let dump_path = writer.create_minidump("Authentic MDMP verification").unwrap();
+        let bytes = std::fs::read(&dump_path).unwrap();
+
+        #[cfg(windows)]
+        {
+            assert!(
+                bytes.len() > 32,
+                "Expected real minidump > 32 bytes, got {}",
+                bytes.len()
+            );
+            assert_eq!(
+                &bytes[..4],
+                b"MDMP",
+                "Expected authentic Windows MDMP signature"
+            );
+        }
+
+        #[cfg(not(windows))]
+        {
+            assert!(!bytes.is_empty());
+        }
+    }
+
+    #[test]
     fn test_etw_provider_event_formatting() {
         let provider = EtwProvider::new("AetherEngine");
         let event = provider.write_event("RenderFrame", "{\"fps\":60}");

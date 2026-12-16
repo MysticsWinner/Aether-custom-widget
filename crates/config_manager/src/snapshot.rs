@@ -1,9 +1,22 @@
 use crate::transaction::ConfigTransaction;
 use crate::types::{Snapshot, SnapshotMeta};
 use anyhow::{anyhow, Context, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use tracing::info;
 use uuid::Uuid;
+
+/// Structural diff summary comparing two desktop snapshots (`FR-006`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SnapshotDiff {
+    pub added_widgets: Vec<String>,
+    pub removed_widgets: Vec<String>,
+    pub settings_changed: bool,
+    pub layout_changed: bool,
+    pub theme_changed: bool,
+}
 
 /// Manages desktop snapshot capture, persistence, restore, export, and import.
 #[derive(Debug, Clone)]
@@ -138,5 +151,33 @@ impl SnapshotManager {
             }
         }
         Ok(())
+    }
+
+    /// Compares two persisted snapshots and returns added/removed widget IDs plus section change flags (`FR-006`).
+    pub fn diff_snapshots(&self, id_a: &str, id_b: &str) -> Result<SnapshotDiff> {
+        let a = self.get_snapshot(id_a)?;
+        let b = self.get_snapshot(id_b)?;
+
+        let set_a: BTreeSet<String> = a.widget_states.iter().map(|w| w.widget_id.clone()).collect();
+        let set_b: BTreeSet<String> = b.widget_states.iter().map(|w| w.widget_id.clone()).collect();
+
+        let added_widgets: Vec<String> = set_b.difference(&set_a).cloned().collect();
+        let removed_widgets: Vec<String> = set_a.difference(&set_b).cloned().collect();
+
+        Ok(SnapshotDiff {
+            added_widgets,
+            removed_widgets,
+            settings_changed: a.settings != b.settings,
+            layout_changed: a.layout != b.layout,
+            theme_changed: a.theme != b.theme,
+        })
+    }
+
+    /// Computes a deterministic SHA-256 checksum over the canonical JSON representation of a snapshot (`FR-006`).
+    pub fn compute_snapshot_checksum(snapshot: &Snapshot) -> String {
+        let canonical = serde_json::to_vec(snapshot).unwrap_or_default();
+        let mut hasher = Sha256::new();
+        hasher.update(&canonical);
+        format!("{:x}", hasher.finalize())
     }
 }

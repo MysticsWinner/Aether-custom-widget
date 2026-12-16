@@ -20,6 +20,10 @@ path = "interface_tests.rs"
 name = "master_release_audit_tests"
 path = "master_release_audit_tests.rs"
 
+[[test]]
+name = "workflow_verification_tests"
+path = "workflow_verification_tests.rs"
+
 [dependencies]
 # Empty lib, but dependencies are listed in dev-dependencies for tests to use.
 
@@ -60,3 +64,5 @@ hardware_pro_widget = { path = "../crates/hardware_pro_widget" }
 dock_launcher_widget = { path = "../crates/dock_launcher_widget" }
 weather_particles_widget = { path = "../crates/weather_particles_widget" }
 crypto_stocks_widget = { path = "../crates/crypto_stocks_widget" }
+enterprise = { path = "../crates/enterprise" }
+watchdog = { path = "../crates/watchdog" }

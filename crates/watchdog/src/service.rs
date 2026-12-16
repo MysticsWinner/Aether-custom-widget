@@ -82,6 +82,53 @@ impl WindowsServiceConfig {
             self.failure_restart_delay_ms
         )
     }
+
+    /// Queries the live Windows Service Control Manager (`OpenSCManagerW` -> `OpenServiceW` -> `QueryServiceStatus`)
+    /// to retrieve the real state of `self.service_name`. Returns `Ok(None)` cleanly if the service is not installed.
+    #[cfg(windows)]
+    pub fn query_scm_state(&self) -> anyhow::Result<Option<WindowsServiceState>> {
+        use windows::core::HSTRING;
+        use windows::Win32::System::Services::{
+            CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus,
+            SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS, SERVICE_STATUS,
+        };
+
+        unsafe {
+            let scm = OpenSCManagerW(None, None, SC_MANAGER_CONNECT)?;
+            let svc_name = HSTRING::from(&self.service_name);
+            let svc = match OpenServiceW(scm, &svc_name, SERVICE_QUERY_STATUS) {
+                Ok(h) => h,
+                Err(_) => {
+                    let _ = CloseServiceHandle(scm);
+                    return Ok(None);
+                }
+            };
+
+            let mut status = SERVICE_STATUS::default();
+            let q_res = QueryServiceStatus(svc, &mut status);
+            let _ = CloseServiceHandle(svc);
+            let _ = CloseServiceHandle(scm);
+
+            q_res?;
+
+            let mapped = match status.dwCurrentState.0 {
+                1 => WindowsServiceState::Stopped,
+                2 => WindowsServiceState::StartPending,
+                3 => WindowsServiceState::StopPending,
+                4 => WindowsServiceState::Running,
+                5 => WindowsServiceState::ContinuePending,
+                6 => WindowsServiceState::PausePending,
+                7 => WindowsServiceState::Paused,
+                _ => WindowsServiceState::Stopped,
+            };
+            Ok(Some(mapped))
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn query_scm_state(&self) -> anyhow::Result<Option<WindowsServiceState>> {
+        Ok(None)
+    }
 }
 
 /// Stateful Windows Service Control Handler managing SCM state transitions and checkpoints.
@@ -153,6 +200,53 @@ impl WindowsServiceRunner {
     pub fn exit_code(&self) -> u32 {
         self.exit_code
     }
+
+    /// Maps the runner's current state into a Win32 `SERVICE_STATUS` struct ready for `SetServiceStatus`.
+    #[cfg(windows)]
+    pub fn to_win32_service_status(&self) -> windows::Win32::System::Services::SERVICE_STATUS {
+        use windows::Win32::System::Services::{
+            SERVICE_ACCEPT_PAUSE_CONTINUE, SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP,
+            SERVICE_CONTINUE_PENDING, SERVICE_PAUSED, SERVICE_PAUSE_PENDING, SERVICE_RUNNING,
+            SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOPPED,
+            SERVICE_STOP_PENDING, SERVICE_WIN32_OWN_PROCESS,
+        };
+
+        let dw_current_state: SERVICE_STATUS_CURRENT_STATE = match self.state {
+            WindowsServiceState::Stopped => SERVICE_STOPPED,
+            WindowsServiceState::StartPending => SERVICE_START_PENDING,
+            WindowsServiceState::StopPending => SERVICE_STOP_PENDING,
+            WindowsServiceState::Running => SERVICE_RUNNING,
+            WindowsServiceState::ContinuePending => SERVICE_CONTINUE_PENDING,
+            WindowsServiceState::PausePending => SERVICE_PAUSE_PENDING,
+            WindowsServiceState::Paused => SERVICE_PAUSED,
+        };
+
+        let controls_accepted = if self.state == WindowsServiceState::Stopped {
+            0
+        } else {
+            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_PAUSE_CONTINUE | SERVICE_ACCEPT_SHUTDOWN
+        };
+
+        SERVICE_STATUS {
+            dwServiceType: SERVICE_WIN32_OWN_PROCESS,
+            dwCurrentState: dw_current_state,
+            dwControlsAccepted: controls_accepted,
+            dwWin32ExitCode: self.exit_code,
+            dwServiceSpecificExitCode: 0,
+            dwCheckPoint: self.checkpoint,
+            dwWaitHint: if matches!(
+                self.state,
+                WindowsServiceState::StartPending
+                    | WindowsServiceState::StopPending
+                    | WindowsServiceState::ContinuePending
+                    | WindowsServiceState::PausePending
+            ) {
+                2000
+            } else {
+                0
+            },
+        }
+    }
 }
 
 #[cfg(test)]
@@ -189,5 +283,37 @@ mod tests {
             WindowsServiceState::Stopped
         );
         assert_eq!(runner.exit_code(), 0);
+    }
+
+    #[test]
+    fn test_query_scm_service_status_and_win32_status_mapping() {
+        let mut runner = WindowsServiceRunner::new(WindowsServiceConfig::default());
+        runner.start();
+
+        #[cfg(windows)]
+        {
+            use windows::Win32::System::Services::{
+                SERVICE_RUNNING, SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS,
+            };
+            let st = runner.to_win32_service_status();
+            assert_eq!(st.dwServiceType, SERVICE_WIN32_OWN_PROCESS);
+            assert_eq!(st.dwCurrentState, SERVICE_RUNNING);
+            assert!(st.dwControlsAccepted != 0);
+
+            runner.handle_control_code(ServiceControlCode::Stop);
+            assert_eq!(runner.to_win32_service_status().dwCurrentState, SERVICE_STOPPED);
+
+            // Uninstalled service should return Ok(None) cleanly
+            let missing_cfg = WindowsServiceConfig::new(
+                "AetherNonExistentTestService_XYZ_999",
+                r"C:\missing.exe",
+            );
+            assert_eq!(missing_cfg.query_scm_state().unwrap(), None);
+
+            // Built-in Windows service ("EventLog") should be queryable cleanly
+            let eventlog_cfg = WindowsServiceConfig::new("EventLog", "");
+            let ev_state = eventlog_cfg.query_scm_state().unwrap();
+            assert!(ev_state.is_some());
+        }
     }
 }

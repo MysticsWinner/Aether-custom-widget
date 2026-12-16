@@ -39,6 +39,7 @@ pub struct CollaborativeSession {
     shared_layouts: HashMap<String, CrdtItem<LayoutEntity>>,
     peers: HashMap<String, PeerPresence>,
     outbound_deltas: Vec<CollaborativeDelta>,
+    conflict_resolutions: u64,
 }
 
 impl CollaborativeSession {
@@ -50,6 +51,7 @@ impl CollaborativeSession {
             shared_layouts: HashMap::new(),
             peers: HashMap::new(),
             outbound_deltas: Vec::new(),
+            conflict_resolutions: 0,
         }
     }
 
@@ -72,7 +74,10 @@ impl CollaborativeSession {
         };
 
         let merged = match self.shared_layouts.get(&layout.layout_id) {
-            Some(existing) => CrdtResolver::resolve(existing.clone(), item),
+            Some(existing) => {
+                self.conflict_resolutions += 1;
+                CrdtResolver::resolve(existing.clone(), item)
+            }
             None => item,
         };
 
@@ -89,7 +94,10 @@ impl CollaborativeSession {
                 self.vector_clock.merge(&remote_item.vector_clock);
                 let id = remote_item.item_id.clone();
                 let resolved = match self.shared_layouts.get(&id) {
-                    Some(local_item) => CrdtResolver::resolve(local_item.clone(), remote_item),
+                    Some(local_item) => {
+                        self.conflict_resolutions += 1;
+                        CrdtResolver::resolve(local_item.clone(), remote_item)
+                    }
                     None => remote_item,
                 };
                 self.shared_layouts.insert(id, resolved);
@@ -116,6 +124,26 @@ impl CollaborativeSession {
     /// Returns all active remote collaborators.
     pub fn active_peers(&self) -> usize {
         self.peers.len()
+    }
+
+    /// Returns total number of CRDT conflict merges performed in this session.
+    pub fn conflict_resolutions(&self) -> u64 {
+        self.conflict_resolutions
+    }
+
+    /// Evicts collaborators whose `last_heartbeat_ms` is older than `timeout_ms` relative to `current_ms`.
+    pub fn evict_stale_peers(&mut self, current_ms: u64, timeout_ms: u64) -> Vec<String> {
+        let mut evicted: Vec<String> = self
+            .peers
+            .iter()
+            .filter(|(_, p)| current_ms.saturating_sub(p.last_heartbeat_ms) > timeout_ms)
+            .map(|(id, _)| id.clone())
+            .collect();
+        evicted.sort();
+        for id in &evicted {
+            self.peers.remove(id);
+        }
+        evicted
     }
 }
 
@@ -231,6 +259,16 @@ impl CollaborativeRelayHub {
         stream.read_exact(&mut body_buf).await?;
         let frame = serde_json::from_slice(&body_buf)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        Ok(frame)
+    }
+
+    /// Reads one `CollaborativeWsFrame` from `sender` over TCP and forwards it to `receiver`.
+    pub async fn relay_frame_over_tcp(
+        sender: &mut TcpStream,
+        receiver: &mut TcpStream,
+    ) -> std::io::Result<CollaborativeWsFrame> {
+        let frame = Self::recv_frame_stream(sender).await?;
+        Self::send_frame_stream(receiver, &frame).await?;
         Ok(frame)
     }
 }
@@ -373,6 +411,114 @@ mod tests {
         assert_eq!(received_frame, send_frame);
         assert_eq!(received_frame.sender_peer_id, "peer_net_a");
         assert_eq!(received_frame.sequence_no, 42);
+    }
+
+    #[tokio::test]
+    async fn test_collaborative_relay_live_two_peer_crdt_convergence() {
+        let listener_a = CollaborativeRelayHub::bind_listener("127.0.0.1:0").await.unwrap();
+        let listener_b = CollaborativeRelayHub::bind_listener("127.0.0.1:0").await.unwrap();
+        let addr_a = listener_a.local_addr().unwrap();
+        let addr_b = listener_b.local_addr().unwrap();
+
+        let mut peer_a = CollaborativeSession::new("studio-room-live", "peer_a");
+        let mut peer_b = CollaborativeSession::new("studio-room-live", "peer_b");
+
+        peer_a.update_local_layout(
+            LayoutEntity {
+                layout_id: "cpu_widget".to_string(),
+                display_id: "PRIMARY".to_string(),
+                bounds_x: 300.0,
+                bounds_y: 120.0,
+                width: 340.0,
+                height: 250.0,
+            },
+            9000,
+        );
+        let deltas_a = peer_a.drain_outbound_deltas();
+        let frame_out = CollaborativeWsFrame {
+            session_id: peer_a.session_id().to_string(),
+            sender_peer_id: peer_a.local_peer_id().to_string(),
+            sequence_no: 1,
+            delta: deltas_a[0].clone(),
+        };
+
+        // Relay server connects Peer A inbound to Peer B outbound
+        let relay_task = tokio::spawn(async move {
+            let (mut in_stream, _) = listener_a.accept().await.unwrap();
+            let mut out_stream = TcpStream::connect(addr_b).await.unwrap();
+            CollaborativeRelayHub::relay_frame_over_tcp(&mut in_stream, &mut out_stream)
+                .await
+                .unwrap()
+        });
+
+        let mut peer_a_client = TcpStream::connect(addr_a).await.unwrap();
+        CollaborativeRelayHub::send_frame_stream(&mut peer_a_client, &frame_out)
+            .await
+            .unwrap();
+
+        let mut peer_b_server = listener_b.accept().await.unwrap().0;
+
+        let relayed = relay_task.await.unwrap();
+        let received_b = CollaborativeRelayHub::recv_frame_stream(&mut peer_b_server)
+            .await
+            .unwrap();
+        assert_eq!(relayed, received_b);
+
+        peer_b.apply_remote_delta(received_b.delta);
+        assert_eq!(peer_b.get_layout("cpu_widget"), peer_a.get_layout("cpu_widget"));
+    }
+
+    #[test]
+    fn test_fr015_collaborative_stale_peer_eviction_and_conflict_counter() {
+        let mut session = CollaborativeSession::new("sync-room", "local_peer");
+        session.update_local_layout(
+            LayoutEntity {
+                layout_id: "clock_w".to_string(),
+                display_id: "PRIMARY".to_string(),
+                bounds_x: 10.0,
+                bounds_y: 10.0,
+                width: 200.0,
+                height: 100.0,
+            },
+            1000,
+        );
+        assert_eq!(session.conflict_resolutions(), 0);
+
+        // Concurrent/second edit increments CRDT conflict resolution counter
+        session.update_local_layout(
+            LayoutEntity {
+                layout_id: "clock_w".to_string(),
+                display_id: "PRIMARY".to_string(),
+                bounds_x: 25.0,
+                bounds_y: 15.0,
+                width: 200.0,
+                height: 100.0,
+            },
+            2000,
+        );
+        assert_eq!(session.conflict_resolutions(), 1);
+
+        session.apply_remote_delta(CollaborativeDelta::PresenceUpdated(PeerPresence {
+            peer_id: "peer_fresh".to_string(),
+            display_name: "Fresh".to_string(),
+            cursor_x: 50.0,
+            cursor_y: 50.0,
+            selected_widget_id: None,
+            last_heartbeat_ms: 9_500,
+        }));
+        session.apply_remote_delta(CollaborativeDelta::PresenceUpdated(PeerPresence {
+            peer_id: "peer_stale".to_string(),
+            display_name: "Stale".to_string(),
+            cursor_x: 0.0,
+            cursor_y: 0.0,
+            selected_widget_id: None,
+            last_heartbeat_ms: 2_000,
+        }));
+        assert_eq!(session.active_peers(), 2);
+
+        let evicted = session.evict_stale_peers(10_000, 5_000);
+        assert_eq!(evicted, vec!["peer_stale".to_string()]);
+        assert_eq!(session.active_peers(), 1);
     }
 }
 

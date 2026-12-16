@@ -78,4 +78,33 @@ impl EventRecorder {
     pub fn clear(&mut self) {
         self.events.clear();
     }
+
+    /// Queries recorded events matching optional `event_type` within `[from_ms, to_ms]` inclusive (`FR-009`).
+    pub fn query_by_type_and_window(
+        &self,
+        event_type: Option<&str>,
+        from_ms: u64,
+        to_ms: u64,
+    ) -> Vec<RecordedEvent> {
+        self.events
+            .iter()
+            .filter(|ev| {
+                ev.timestamp_ms >= from_ms
+                    && ev.timestamp_ms <= to_ms
+                    && event_type.map_or(true, |t| ev.event_type == t)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Exports all buffered events in newline-delimited JSON (JSONL) format and returns the record count (`FR-009`).
+    pub fn export_jsonl<P: AsRef<Path>>(&self, path: P) -> Result<usize> {
+        let mut buf = String::new();
+        for ev in &self.events {
+            buf.push_str(&serde_json::to_string(ev)?);
+            buf.push('\n');
+        }
+        std::fs::write(path.as_ref(), buf)?;
+        Ok(self.events.len())
+    }
 }

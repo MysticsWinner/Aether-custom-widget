@@ -490,6 +490,55 @@ public partial class WidgetsViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// FR-020: Locks all currently loaded widgets and synchronizes canvas box lock flags.
+    /// </summary>
+    [RelayCommand]
+    public async Task LockAllWidgetsAsync()
+    {
+        var targets = Widgets.ToList();
+        foreach (var w in targets)
+        {
+            await _settingsService.SetLockedAsync(w.Id, true);
+            w.IsLocked = true;
+            var box = CanvasBoxes.FirstOrDefault(b => b.WidgetId == w.Id);
+            if (box is not null) box.IsLocked = true;
+        }
+        StatusMessage = $"✓ Locked all {targets.Count} widget(s).";
+    }
+
+    /// <summary>
+    /// FR-020: Unlocks all currently loaded widgets and synchronizes canvas box lock flags.
+    /// </summary>
+    [RelayCommand]
+    public async Task UnlockAllWidgetsAsync()
+    {
+        var targets = Widgets.ToList();
+        foreach (var w in targets)
+        {
+            await _settingsService.SetLockedAsync(w.Id, false);
+            w.IsLocked = false;
+            var box = CanvasBoxes.FirstOrDefault(b => b.WidgetId == w.Id);
+            if (box is not null) box.IsLocked = false;
+        }
+        StatusMessage = $"✓ Unlocked all {targets.Count} widget(s).";
+    }
+
+    /// <summary>
+    /// FR-020: Resets opacity to 1.0 (100%) across all currently loaded widgets.
+    /// </summary>
+    [RelayCommand]
+    public async Task ResetAllOpacityAsync()
+    {
+        var targets = Widgets.ToList();
+        foreach (var w in targets)
+        {
+            await _settingsService.SetOpacityAsync(w.Id, 1.0);
+            w.Opacity = 1.0;
+        }
+        StatusMessage = $"✓ Reset opacity to 100% for {targets.Count} widget(s).";
+    }
+
     private static string FormatWidgetName(string id)
     {
         var parts = id.Split('.');

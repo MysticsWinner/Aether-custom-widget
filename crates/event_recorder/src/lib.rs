@@ -47,4 +47,25 @@ mod tests {
 
         assert_eq!(replayed_types, vec!["EventA", "EventB"]);
     }
+
+    #[test]
+    fn test_fr009_event_recorder_filtered_query_and_jsonl_export() {
+        let dir = tempdir().unwrap();
+        let jsonl_path = dir.path().join("events.jsonl");
+
+        let mut recorder = EventRecorder::new(10);
+        recorder.record("WidgetLoaded", Some(r#"{"id":"w1"}"#.into()), 1000);
+        recorder.record("TelemetryTick", None, 2000);
+        recorder.record("WidgetLoaded", Some(r#"{"id":"w2"}"#.into()), 3000);
+        recorder.record("WidgetLoaded", Some(r#"{"id":"w3"}"#.into()), 5000);
+
+        let filtered = recorder.query_by_type_and_window(Some("WidgetLoaded"), 1500, 4000);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].timestamp_ms, 3000);
+
+        let exported_count = recorder.export_jsonl(&jsonl_path).unwrap();
+        assert_eq!(exported_count, 4);
+        let content = std::fs::read_to_string(&jsonl_path).unwrap();
+        assert_eq!(content.lines().count(), 4);
+    }
 }

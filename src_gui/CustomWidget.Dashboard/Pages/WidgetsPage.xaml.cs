@@ -254,4 +254,25 @@ public sealed partial class WidgetsPage : Page
             _ = _vm.ResizeCanvasWidgetAsync((widgetId, ResizeHandle.BottomRight, -32, -32));
         }
     }
+
+    private async void LockAllBtn_Click(object sender, RoutedEventArgs e)
+    {
+        DashboardLogger.Info(LogSource, "Lock All widgets clicked");
+        await _vm.LockAllWidgetsAsync();
+        StatusText.Text = _vm.StatusMessage;
+    }
+
+    private async void UnlockAllBtn_Click(object sender, RoutedEventArgs e)
+    {
+        DashboardLogger.Info(LogSource, "Unlock All widgets clicked");
+        await _vm.UnlockAllWidgetsAsync();
+        StatusText.Text = _vm.StatusMessage;
+    }
+
+    private async void ResetAllOpacityBtn_Click(object sender, RoutedEventArgs e)
+    {
+        DashboardLogger.Info(LogSource, "Reset All Opacity clicked");
+        await _vm.ResetAllOpacityAsync();
+        StatusText.Text = _vm.StatusMessage;
+    }
 }

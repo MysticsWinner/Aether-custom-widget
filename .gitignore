@@ -29,6 +29,7 @@ CMakeCache.txt
 *.dump
 *.dmp
 .aether/
+.ai/
 /dist/
 graphify-out/
 

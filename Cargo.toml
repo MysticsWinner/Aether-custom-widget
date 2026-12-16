@@ -42,7 +42,6 @@ version = "0.7.0"
 edition = "2021"
 authors = ["Next-Gen Desktop Customization Team"]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/MysticsWinner/Aether-custom-widget"
 
 [workspace.dependencies]
 # Windows API Bindings
@@ -62,10 +61,16 @@ windows = { version = "0.58", features = [
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Isolation",
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Performance",
     "Win32_System_ProcessStatus",
+    "Win32_System_Diagnostics_Debug",
     "Win32_System_Diagnostics_Etw",
+    "Win32_System_Kernel",
     "Win32_System_JobObjects",
     "Win32_System_Memory",
     "Win32_System_Pipes",
@@ -85,7 +90,6 @@ windows = { version = "0.58", features = [
 
 # Async & Networking
 tokio = { version = "1.38", features = ["full"] }
-futures = "0.3"
 
 # Layout Engine
 taffy = "0.4"

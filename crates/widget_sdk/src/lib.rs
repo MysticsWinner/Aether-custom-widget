@@ -50,5 +50,5 @@ pub use rendering::{
 };
 pub use resource_cache::LruResourceCache;
 pub use resources::{InMemoryResourceManager, ResourceManager};
-pub use settings::{InMemorySettingsStore, SettingValue, SettingsStore};
+pub use settings::{FileSettingsStore, InMemorySettingsStore, SettingValue, SettingsStore};
 pub use svg_parser::{PathSegment, SvgPathData};

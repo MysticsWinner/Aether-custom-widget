@@ -6,6 +6,7 @@
 pub mod benchmark;
 pub mod collaborative;
 pub mod crdt;
+pub mod crypto_wal;
 pub mod entities;
 pub mod manager;
 pub mod offline_queue;
@@ -16,6 +17,7 @@ pub use collaborative::{
     PeerPresence,
 };
 pub use crdt::{CrdtItem, CrdtResolver, VectorClock};
+pub use crypto_wal::{Aes256GcmCipher, EncryptedWalStore};
 pub use entities::{
     AccountEntity, DeviceEntity, LayoutEntity, PluginEntity, SettingsEntity, SyncEntity,
     ThemeEntity,

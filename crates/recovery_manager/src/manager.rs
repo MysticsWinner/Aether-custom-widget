@@ -17,6 +17,14 @@ pub enum CrashRecoveryAction {
     Quarantine { reason: String },
 }
 
+/// Aggregated crash and quarantine statistics (`FR-007`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CrashSummary {
+    pub total_crashes: usize,
+    pub affected_widgets: usize,
+    pub active_quarantines: usize,
+}
+
 /// Central Recovery Manager orchestrating widget crash tracking, quarantining, and safe mode checks.
 pub struct RecoveryManager {
     policy: CrashPolicy,
@@ -135,5 +143,33 @@ impl RecoveryManager {
     /// Retrieves crash history for a widget.
     pub fn get_crash_history(&self, widget_id: &str) -> Vec<CrashRecord> {
         self.crash_history.get(widget_id).cloned().unwrap_or_default()
+    }
+
+    /// Expires quarantines whose age (`now_ms - quarantined_at_ms`) exceeds `ttl_ms` and returns released widget IDs (`FR-007`).
+    pub fn expire_old_quarantines(&mut self, now_ms: u64, ttl_ms: u64) -> Result<Vec<String>> {
+        let expired: Vec<String> = self
+            .quarantine_store
+            .list()
+            .into_iter()
+            .filter(|rec| now_ms.saturating_sub(rec.quarantined_at_ms) >= ttl_ms)
+            .map(|rec| rec.widget_id)
+            .collect();
+
+        for id in &expired {
+            self.release_quarantine(id)?;
+        }
+        Ok(expired)
+    }
+
+    /// Computes aggregated crash and active quarantine totals across tracked widgets (`FR-007`).
+    pub fn crash_summary(&self) -> CrashSummary {
+        let total_crashes = self.crash_history.values().map(|v| v.len()).sum();
+        let affected_widgets = self.crash_history.len();
+        let active_quarantines = self.quarantine_store.list().len();
+        CrashSummary {
+            total_crashes,
+            affected_widgets,
+            active_quarantines,
+        }
     }
 }

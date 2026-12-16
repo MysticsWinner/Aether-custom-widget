@@ -82,19 +82,20 @@ impl PluginSupervisor {
 
     #[cfg(windows)]
     fn spawn_and_assign_process(_plugin_id: &str) -> anyhow::Result<u32> {
+        use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            JOB_OBJECT_LIMIT_PROCESS_MEMORY, JobObjectExtendedLimitInformation,
+            CreateJobObjectW, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+            JobObjectExtendedLimitInformation,
         };
-        use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
+        use windows::Win32::System::Threading::GetCurrentProcessId;
 
         unsafe {
             let job = CreateJobObjectW(None, None)?;
             let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
             info.BasicLimitInformation.LimitFlags =
                 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-            // 64 MB process memory cap
+            // 64 MB per-plugin process memory cap configured on the job object
             info.ProcessMemoryLimit = 64 * 1024 * 1024;
             let _ = SetInformationJobObject(
                 job,
@@ -103,8 +104,9 @@ impl PluginSupervisor {
                 std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
             );
 
-            // Assign current process to test job object assignment
-            let _ = AssignProcessToJobObject(job, GetCurrentProcess());
+            // Note: Do NOT assign GetCurrentProcess() to the 64 MB job cap; dedicated child
+            // plugin processes are assigned via `spawn_isolated_child_in_job`.
+            let _ = CloseHandle(job);
             let pid = GetCurrentProcessId();
             Ok(pid)
         }
@@ -189,9 +191,41 @@ impl PluginSupervisor {
     }
 
     /// Derives a deterministic Windows AppContainer Package SID (`S-1-15-2-...`, 7 sub-authorities)
-    /// from the normalized plugin container name using BLAKE3 hashing.
+    /// from the normalized plugin container name using native Win32 `DeriveAppContainerSidFromAppContainerName`
+    /// (falling back to BLAKE3 hashing on non-Windows targets).
     pub fn derive_appcontainer_sid(plugin_id: &str) -> String {
         let normalized = format!("aether.sandbox.{}", plugin_id.trim().to_ascii_lowercase());
+
+        #[cfg(windows)]
+        {
+            use windows::core::{HSTRING, PWSTR};
+            use windows::Win32::Foundation::{LocalFree, HLOCAL};
+            use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+            use windows::Win32::Security::FreeSid;
+            use windows::Win32::Security::Isolation::DeriveAppContainerSidFromAppContainerName;
+
+            let container_name = HSTRING::from(&normalized);
+            unsafe {
+                if let Ok(psid) = DeriveAppContainerSidFromAppContainerName(&container_name) {
+                    if !psid.0.is_null() {
+                        let mut sid_str_ptr = PWSTR::null();
+                        let conv_ok = ConvertSidToStringSidW(psid, &mut sid_str_ptr).is_ok();
+                        let sid_string = if conv_ok && !sid_str_ptr.is_null() {
+                            let s = sid_str_ptr.to_string().ok();
+                            let _ = LocalFree(HLOCAL(sid_str_ptr.0 as _));
+                            s
+                        } else {
+                            None
+                        };
+                        let _ = FreeSid(psid);
+                        if let Some(s) = sid_string {
+                            return s;
+                        }
+                    }
+                }
+            }
+        }
+
         let hash = blake3::hash(normalized.as_bytes());
         let bytes = hash.as_bytes();
         let mut subs = [0u32; 7];
@@ -208,6 +242,88 @@ impl PluginSupervisor {
             "S-1-15-2-{}-{}-{}-{}-{}-{}-{}",
             subs[0], subs[1], subs[2], subs[3], subs[4], subs[5], subs[6]
         )
+    }
+
+    /// Spawns a real isolated child executable inside a dedicated Windows Job Object enforcing
+    /// hard CPU rate control, process memory caps, and `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
+    #[cfg(windows)]
+    pub fn spawn_isolated_child_in_job(
+        exe_path: &std::path::Path,
+        args: &[&str],
+        cpu_rate_pct: u32,
+        max_memory_bytes: usize,
+    ) -> anyhow::Result<u32> {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject,
+            JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
+            JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOB_OBJECT_LIMIT_PROCESS_MEMORY, JobObjectCpuRateControlInformation,
+            JobObjectExtendedLimitInformation,
+        };
+        use windows::Win32::System::Threading::{
+            OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+        };
+
+        if cpu_rate_pct == 0 || cpu_rate_pct > 100 {
+            anyhow::bail!("CPU rate limit percentage must be in 1..=100 (got {cpu_rate_pct})");
+        }
+
+        let mut child = std::process::Command::new(exe_path).args(args).spawn()?;
+        let pid = child.id();
+
+        unsafe {
+            let job = CreateJobObjectW(None, None)?;
+
+            let mut ext_info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            ext_info.BasicLimitInformation.LimitFlags =
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+            ext_info.ProcessMemoryLimit = max_memory_bytes;
+            let _ = SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &ext_info as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+
+            let cpu_rate_info = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION {
+                ControlFlags: JOB_OBJECT_CPU_RATE_CONTROL_ENABLE
+                    | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
+                Anonymous: JOBOBJECT_CPU_RATE_CONTROL_INFORMATION_0 {
+                    CpuRate: cpu_rate_pct * 100,
+                },
+            };
+            let _ = SetInformationJobObject(
+                job,
+                JobObjectCpuRateControlInformation,
+                &cpu_rate_info as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32,
+            );
+
+            if let Ok(proc_handle) = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, false, pid) {
+                let _ = AssignProcessToJobObject(job, proc_handle);
+                let _ = CloseHandle(proc_handle);
+            }
+
+            let _ = child.wait();
+            let _ = CloseHandle(job);
+        }
+
+        Ok(pid)
+    }
+
+    #[cfg(not(windows))]
+    pub fn spawn_isolated_child_in_job(
+        exe_path: &std::path::Path,
+        args: &[&str],
+        _cpu_rate_pct: u32,
+        _max_memory_bytes: usize,
+    ) -> anyhow::Result<u32> {
+        let mut child = std::process::Command::new(exe_path).args(args).spawn()?;
+        let pid = child.id();
+        let _ = child.wait();
+        Ok(pid)
     }
 
     /// Configures a strict zero-trust Windows Job Object with active process count limit (`max_processes`),
@@ -434,5 +550,29 @@ mod tests {
         assert!(supervisor.unload_plugin("test.clock"));
         assert_eq!(supervisor.active_plugin_count(), 0);
         assert!(!supervisor.unload_plugin("test.clock"));
+    }
+
+    #[test]
+    fn test_spawn_isolated_child_in_job_assigns_real_process() {
+        #[cfg(windows)]
+        let exe = std::path::Path::new(r"C:\Windows\System32\cmd.exe");
+        #[cfg(not(windows))]
+        let exe = std::path::Path::new("/bin/true");
+
+        #[cfg(windows)]
+        let args = ["/C", "exit", "0"];
+        #[cfg(not(windows))]
+        let args: [&str; 0] = [];
+
+        if exe.exists() {
+            let pid = PluginSupervisor::spawn_isolated_child_in_job(
+                exe,
+                &args,
+                10,
+                64 * 1024 * 1024,
+            )
+            .expect("spawn_isolated_child_in_job must succeed");
+            assert!(pid > 0);
+        }
     }
 }

@@ -5,7 +5,9 @@ pub mod hot_reload;
 pub mod inspector;
 pub mod layout_grid;
 
-pub use aether_cli::{ScaffoldedWidgetProject, WidgetBuilder, WidgetProjectTemplate};
+pub use aether_cli::{
+    ScaffoldedWidgetProject, WidgetBuilder, WidgetLintReport, WidgetProjectTemplate,
+};
 pub use cli::{AetherCli, CliCommand};
 pub use discovery::WidgetDiscoveryScanner;
 pub use hot_reload::DevHotReloader;
@@ -109,5 +111,42 @@ mod tests {
         grid.set_enabled(true);
         let cmds = grid.generate_widget_bounds_overlay(bounds, "w1");
         assert_eq!(cmds.len(), 2);
+    }
+
+    #[test]
+    fn test_cli_parse_and_format_widget_lint_and_validate() {
+        let lint_args = vec![
+            "aether".to_string(),
+            "widget".to_string(),
+            "lint".to_string(),
+            "widgets/clock".to_string(),
+        ];
+        let parsed_lint = AetherCli::parse_args(&lint_args).unwrap();
+        assert_eq!(
+            parsed_lint,
+            CliCommand::WidgetLint {
+                dir_path: "widgets/clock".to_string()
+            }
+        );
+        let lint_json = AetherCli::format_ipc_command(&parsed_lint);
+        assert!(lint_json.contains("LintWidgetDirectory"));
+        assert!(lint_json.contains("widgets/clock"));
+
+        let val_args = vec![
+            "aether".to_string(),
+            "widget".to_string(),
+            "validate".to_string(),
+            "widgets/clock/widget.toml".to_string(),
+        ];
+        let parsed_val = AetherCli::parse_args(&val_args).unwrap();
+        assert_eq!(
+            parsed_val,
+            CliCommand::ValidateManifest {
+                manifest_path: "widgets/clock/widget.toml".to_string()
+            }
+        );
+        let val_json = AetherCli::format_ipc_command(&parsed_val);
+        assert!(val_json.contains("ValidateWidgetManifest"));
+        assert!(val_json.contains("widgets/clock/widget.toml"));
     }
 }

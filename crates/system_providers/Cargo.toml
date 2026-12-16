@@ -11,6 +11,5 @@ ipc_protocol = { path = "../ipc_protocol" }
 tracing.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
 serde = { workspace = true }
 

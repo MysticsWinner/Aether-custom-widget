@@ -1264,6 +1264,108 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
                 serde_json::json!({ "status": "error", "message": format!("{e}") }).to_string()
             })
         }
+
+        ControlCommand::EvaluateTelemetryAlerts {
+            cpu_warn,
+            cpu_crit,
+            mem_warn_mb,
+            mem_crit_mb,
+        } => {
+            let mut evaluator = system_providers::TelemetryAlertEvaluator::new();
+            evaluator.add_rule(system_providers::TelemetryAlertRule {
+                metric: system_providers::AlertMetric::CpuUsagePct,
+                warning_threshold: cpu_warn,
+                critical_threshold: cpu_crit,
+            });
+            evaluator.add_rule(system_providers::TelemetryAlertRule {
+                metric: system_providers::AlertMetric::MemoryUsedMb,
+                warning_threshold: mem_warn_mb,
+                critical_threshold: mem_crit_mb,
+            });
+            let snap = state.cache.get_snapshot();
+            let alerts = evaluator.evaluate(&snap);
+            serde_json::json!({
+                "status": "ok",
+                "alert_count": alerts.len(),
+                "alerts": alerts,
+            })
+            .to_string()
+        }
+
+        ControlCommand::CheckNetworkFirewall {
+            widget_id,
+            domain,
+            max_requests_per_min,
+        } => {
+            let mut fw = capability_broker::NetworkPolicyFirewall::new();
+            fw.allow_domain(&widget_id, "api.open-meteo.com");
+            fw.allow_domain(&widget_id, "api.github.com");
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let res = fw.check_rate_limited_request(
+                &widget_id,
+                &domain,
+                now_ms,
+                max_requests_per_min.max(1),
+            );
+            serde_json::json!({
+                "status": "ok",
+                "widget_id": widget_id,
+                "domain": domain,
+                "allowed": res.is_ok(),
+                "reason": res.err(),
+            })
+            .to_string()
+        }
+
+        ControlCommand::ValidateWidgetManifest { manifest_path } => {
+            match std::fs::read_to_string(&manifest_path) {
+                Ok(raw) => match widget_parser::WidgetManifest::parse_toml(&raw) {
+                    Ok(manifest) => match manifest.validate() {
+                        Ok(()) => serde_json::json!({
+                            "status": "ok",
+                            "valid": true,
+                            "errors": Vec::<String>::new(),
+                        })
+                        .to_string(),
+                        Err(errors) => serde_json::json!({
+                            "status": "ok",
+                            "valid": false,
+                            "errors": errors,
+                        })
+                        .to_string(),
+                    },
+                    Err(e) => serde_json::json!({
+                        "status": "ok",
+                        "valid": false,
+                        "errors": vec![e.to_string()],
+                    })
+                    .to_string(),
+                },
+                Err(e) => serde_json::json!({
+                    "status": "error",
+                    "valid": false,
+                    "message": format!("Failed to read manifest '{manifest_path}': {e}"),
+                })
+                .to_string(),
+            }
+        }
+
+        ControlCommand::LintWidgetDirectory { dir_path } => {
+            let report = dev_tools::WidgetBuilder::lint_widget_directory(
+                std::path::Path::new(&dir_path),
+            );
+            serde_json::json!({
+                "status": "ok",
+                "passed": report.passed(),
+                "is_clean": report.is_clean(),
+                "errors": report.errors,
+                "warnings": report.warnings,
+            })
+            .to_string()
+        }
     }
 }
 
@@ -1550,6 +1652,67 @@ mod tests {
         let stats_resp = dispatch_command("\"GetGarbageCollectionStats\"", &state);
         assert!(stats_resp.contains("\"dev_mode\":true") || stats_resp.contains("\"dev_mode\": true"), "resp: {stats_resp}");
         assert!(stats_resp.contains("gc_interval_secs"), "resp: {stats_resp}");
+    }
+
+    #[test]
+    fn test_dispatch_fr_ipc_alerts_firewall_validate_and_lint() {
+        let state = make_state();
+
+        let alert_cmd = r#"{"EvaluateTelemetryAlerts":{"cpu_warn":0.0,"cpu_crit":100.0,"mem_warn_mb":999999.0,"mem_crit_mb":9999999.0}}"#;
+        let alert_resp = dispatch_command(alert_cmd, &state);
+        assert!(alert_resp.contains("\"alert_count\""), "resp: {alert_resp}");
+
+        let fw_ok_cmd = r#"{"CheckNetworkFirewall":{"widget_id":"w1","domain":"api.open-meteo.com","max_requests_per_min":10}}"#;
+        let fw_ok_resp = dispatch_command(fw_ok_cmd, &state);
+        assert!(fw_ok_resp.contains("\"allowed\":true") || fw_ok_resp.contains("\"allowed\": true"), "resp: {fw_ok_resp}");
+
+        let fw_block_cmd = r#"{"CheckNetworkFirewall":{"widget_id":"w1","domain":"evil.example","max_requests_per_min":10}}"#;
+        let fw_block_resp = dispatch_command(fw_block_cmd, &state);
+        assert!(fw_block_resp.contains("\"allowed\":false") || fw_block_resp.contains("\"allowed\": false"), "resp: {fw_block_resp}");
+
+        let test_root = std::env::temp_dir().join("aether_ipc_lint_test");
+        let _ = std::fs::remove_dir_all(&test_root);
+        let scaffold = dev_tools::WidgetBuilder::scaffold_to_disk(
+            "ipc_lint_widget",
+            dev_tools::WidgetProjectTemplate::Lua,
+            &test_root,
+        )
+        .unwrap();
+        let valid_manifest_path = test_root.join("valid_manifest.toml");
+        std::fs::write(
+            &valid_manifest_path,
+            r#"[metadata]
+id = "com.aether.valid"
+name = "Valid Widget"
+version = "1.0.0"
+author = "Aether"
+update_interval_ms = 100
+
+[layout]
+width = 320.0
+height = 180.0
+dock = "top_right"
+
+[[elements]]
+id = "cpu_label"
+element_type = "text"
+"#,
+        )
+        .unwrap();
+        let val_cmd = serde_json::json!({
+            "ValidateWidgetManifest": { "manifest_path": valid_manifest_path.to_string_lossy() }
+        })
+        .to_string();
+        let val_resp = dispatch_command(&val_cmd, &state);
+        assert!(val_resp.contains("\"valid\":true") || val_resp.contains("\"valid\": true"), "resp: {val_resp}");
+
+        let lint_cmd = serde_json::json!({
+            "LintWidgetDirectory": { "dir_path": scaffold.crate_dir.to_string_lossy() }
+        })
+        .to_string();
+        let lint_resp = dispatch_command(&lint_cmd, &state);
+        assert!(lint_resp.contains("\"passed\":true") || lint_resp.contains("\"passed\": true"), "resp: {lint_resp}");
+        let _ = std::fs::remove_dir_all(&test_root);
     }
 }
 

@@ -18,6 +18,9 @@ pub struct WatchdogSupervisor {
     heartbeat: WatchdogHeartbeat,
     restart_count: u32,
     engine_binary_path: String,
+    base_backoff_ms: u64,
+    max_restarts_before_trip: u32,
+    circuit_open: bool,
 }
 
 impl WatchdogSupervisor {
@@ -26,7 +29,29 @@ impl WatchdogSupervisor {
             heartbeat: WatchdogHeartbeat::new(timeout_ms),
             restart_count: 0,
             engine_binary_path: engine_binary_path.to_string(),
+            base_backoff_ms: 500,
+            max_restarts_before_trip: 5,
+            circuit_open: false,
         }
+    }
+
+    /// Computes exponential restart delay in milliseconds, capped at 30,000 ms.
+    pub fn next_restart_backoff_ms(&self) -> u64 {
+        let shift = self.restart_count.min(6);
+        self.base_backoff_ms
+            .saturating_mul(1u64 << shift)
+            .min(30_000)
+    }
+
+    /// Returns whether the crash-loop circuit breaker has tripped open.
+    pub fn is_circuit_open(&self) -> bool {
+        self.circuit_open
+    }
+
+    /// Clears a tripped circuit breaker and resets the restart attempt counter.
+    pub fn reset_circuit(&mut self) {
+        self.circuit_open = false;
+        self.restart_count = 0;
     }
 
     pub fn heartbeat_mut(&mut self) -> &mut WatchdogHeartbeat {
@@ -52,6 +77,14 @@ impl WatchdogSupervisor {
     }
 
     pub fn restart_engine(&mut self) -> Result<()> {
+        if self.circuit_open || self.restart_count >= self.max_restarts_before_trip {
+            self.circuit_open = true;
+            warn!(
+                restart_count = self.restart_count,
+                "Watchdog circuit breaker open; skipping automatic engine respawn"
+            );
+            return Ok(());
+        }
         self.restart_count += 1;
         info!(
             binary = %self.engine_binary_path,
@@ -128,5 +161,31 @@ mod tests {
             assert!(result.is_ok());
             assert!(supervisor.status().engine_pid.is_some());
         }
+    }
+
+    #[test]
+    fn test_fr017_watchdog_exponential_backoff_and_circuit_breaker() {
+        let mut supervisor = WatchdogSupervisor::new("nonexistent_engine.exe", 1000);
+        assert!(!supervisor.is_circuit_open());
+        assert_eq!(supervisor.next_restart_backoff_ms(), 500);
+
+        supervisor.restart_engine().unwrap();
+        assert_eq!(supervisor.next_restart_backoff_ms(), 1_000);
+
+        for _ in 0..4 {
+            supervisor.restart_engine().unwrap();
+        }
+        assert_eq!(supervisor.status().restart_count, 5);
+        assert_eq!(supervisor.next_restart_backoff_ms(), 16_000);
+
+        // Next restart trips the circuit breaker without incrementing restart_count
+        supervisor.restart_engine().unwrap();
+        assert!(supervisor.is_circuit_open());
+        assert_eq!(supervisor.status().restart_count, 5);
+
+        supervisor.reset_circuit();
+        assert!(!supervisor.is_circuit_open());
+        assert_eq!(supervisor.status().restart_count, 0);
+        assert_eq!(supervisor.next_restart_backoff_ms(), 500);
     }
 }

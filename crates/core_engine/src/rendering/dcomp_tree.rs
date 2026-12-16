@@ -201,6 +201,20 @@ impl VrrConfig {
     }
 }
 
+#[cfg(windows)]
+#[derive(Debug, Clone)]
+struct HardwareSwapChainState {
+    _device: windows::Win32::Graphics::Direct3D11::ID3D11Device,
+    _context: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
+    swap_chain: windows::Win32::Graphics::Dxgi::IDXGISwapChain1,
+    dcomp_device: windows::Win32::Graphics::DirectComposition::IDCompositionDevice,
+}
+
+#[cfg(windows)]
+unsafe impl Send for HardwareSwapChainState {}
+#[cfg(windows)]
+unsafe impl Sync for HardwareSwapChainState {}
+
 /// Hardware Direct3D 11 SwapChain & DirectComposition Presenter (`TD-001` & Phase 26).
 #[derive(Debug, Clone)]
 pub struct Dx11SwapChainPresenter {
@@ -211,6 +225,8 @@ pub struct Dx11SwapChainPresenter {
     hdr_metadata: Option<HdrMetadata>,
     vrr_config: VrrConfig,
     presented_frames: u64,
+    #[cfg(windows)]
+    hw_state: Option<HardwareSwapChainState>,
 }
 
 impl Dx11SwapChainPresenter {
@@ -229,6 +245,8 @@ impl Dx11SwapChainPresenter {
             },
             vrr_config,
             presented_frames: 0,
+            #[cfg(windows)]
+            hw_state: None,
         }
     }
 
@@ -329,8 +347,174 @@ impl Dx11SwapChainPresenter {
         self.color_format
     }
 
-    /// Presents the DX11 SwapChain surface with VRR flags and increments frame counter.
+    /// Returns true if a live `IDXGISwapChain1` + `IDCompositionDevice` is active.
+    pub fn has_live_swapchain(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.hw_state.is_some()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    /// Initializes a live hardware (or WARP fallback) `ID3D11Device`, DXGI `CreateSwapChainForComposition`
+    /// (`DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL`, `DXGI_ALPHA_MODE_PREMULTIPLIED`), and `DCompositionCreateDevice`.
+    #[cfg(windows)]
+    pub fn initialize_hardware_swapchain(&mut self, width: u32, height: u32) -> anyhow::Result<bool> {
+        use windows::core::Interface;
+        use windows::Win32::Graphics::Direct3D::{
+            D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0,
+            D3D_FEATURE_LEVEL_11_1,
+        };
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION,
+        };
+        use windows::Win32::Graphics::DirectComposition::{
+            DCompositionCreateDevice, IDCompositionDevice,
+        };
+        use windows::Win32::Graphics::Dxgi::Common::{
+            DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
+        };
+        use windows::Win32::Graphics::Dxgi::{
+            IDXGIDevice, IDXGIFactory2, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
+            DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        };
+
+        let w = width.max(1);
+        let h = height.max(1);
+
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_MULTITHREADED,
+            );
+
+            let feature_levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
+            let mut device: Option<ID3D11Device> = None;
+            let mut context: Option<ID3D11DeviceContext> = None;
+
+            let mut is_hw = true;
+            if let Err(hw_err) = D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                windows::Win32::Foundation::HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                Some(&feature_levels),
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            ) {
+                tracing::debug!("D3D11 hardware device unavailable ({:?}), falling back to WARP", hw_err);
+                is_hw = false;
+                if let Err(warp_err) = D3D11CreateDevice(
+                    None,
+                    D3D_DRIVER_TYPE_WARP,
+                    windows::Win32::Foundation::HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    Some(&feature_levels),
+                    D3D11_SDK_VERSION,
+                    Some(&mut device),
+                    None,
+                    Some(&mut context),
+                ) {
+                    tracing::warn!("D3D11CreateDevice WARP failed: {:?}", warp_err);
+                    return Ok(false);
+                }
+            }
+
+            let Some(dev) = device else {
+                return Ok(false);
+            };
+            let Some(ctx) = context else {
+                return Ok(false);
+            };
+
+            let dxgi_device = match dev.cast::<IDXGIDevice>() {
+                Ok(d) => d,
+                Err(e) => {
+                    tracing::warn!("ID3D11Device cast to IDXGIDevice failed: {:?}", e);
+                    return Ok(false);
+                }
+            };
+            let adapter = match dxgi_device.GetAdapter() {
+                Ok(a) => a,
+                Err(e) => {
+                    tracing::warn!("IDXGIDevice::GetAdapter failed: {:?}", e);
+                    return Ok(false);
+                }
+            };
+            let factory = match adapter.GetParent::<IDXGIFactory2>() {
+                Ok(f) => f,
+                Err(e) => {
+                    tracing::warn!("IDXGIAdapter::GetParent::<IDXGIFactory2> failed: {:?}", e);
+                    return Ok(false);
+                }
+            };
+
+            let desc = DXGI_SWAP_CHAIN_DESC1 {
+                Width: w,
+                Height: h,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                Stereo: false.into(),
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 2,
+                Scaling: DXGI_SCALING_STRETCH,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                Flags: 0,
+            };
+
+            let swap_chain = match factory.CreateSwapChainForComposition(&dev, &desc, None) {
+                Ok(sc) => sc,
+                Err(e) => {
+                    tracing::warn!("CreateSwapChainForComposition failed: {:?}", e);
+                    return Ok(false);
+                }
+            };
+            let dcomp_device = match DCompositionCreateDevice::<_, IDCompositionDevice>(&dxgi_device) {
+                Ok(dc) => dc,
+                Err(e) => {
+                    tracing::warn!("DCompositionCreateDevice failed: {:?}", e);
+                    return Ok(false);
+                }
+            };
+
+            self.hardware_accelerated = is_hw;
+            self.hw_state = Some(HardwareSwapChainState {
+                _device: dev,
+                _context: ctx,
+                swap_chain,
+                dcomp_device,
+            });
+            Ok(true)
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub fn initialize_hardware_swapchain(&mut self, _width: u32, _height: u32) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+
+    /// Presents the DX11 SwapChain surface with VRR flags, commits DirectComposition if bound,
+    /// and increments the frame counter.
     pub fn present(&mut self, sync_interval: u32) -> u32 {
+        #[cfg(windows)]
+        if let Some(hw) = &self.hw_state {
+            use windows::Win32::Graphics::Dxgi::DXGI_PRESENT;
+            unsafe {
+                let _ = hw.swap_chain.Present(sync_interval, DXGI_PRESENT(0));
+                let _ = hw.dcomp_device.Commit();
+            }
+        }
+
         self.presented_frames += 1;
         self.vrr_config.dxgi_present_flags(sync_interval)
     }
@@ -674,5 +858,26 @@ mod tests {
         assert_ne!(surface[24 * 64 + 24], 0);
         // NeonGlow border pixel at (8, 20) should have full alpha (255)
         assert_eq!((surface[20 * 64 + 8] >> 24) & 0xFF, 255);
+    }
+
+    #[test]
+    fn test_dx11_swapchain_presenter_live_composition_swapchain() {
+        let mut presenter = Dx11SwapChainPresenter::new(
+            SwapchainColorFormat::B8G8R8A8Unorm,
+            VrrConfig::default(),
+        );
+
+        let created = presenter
+            .initialize_hardware_swapchain(256, 128)
+            .expect("initialize_hardware_swapchain must not error");
+
+        #[cfg(windows)]
+        {
+            assert!(created, "Live D3D11 + DirectComposition swapchain must initialize on Windows");
+            assert!(presenter.has_live_swapchain());
+        }
+
+        let _ = presenter.present(0);
+        assert_eq!(presenter.presented_frames(), 1);
     }
 }

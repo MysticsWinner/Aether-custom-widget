@@ -4,12 +4,16 @@
 //! Central Telemetry Service samples hardware metrics once and commits to Shared Telemetry Cache.
 //! Widgets read exclusively from Shared Cache—never querying Windows APIs directly.
 
+pub mod alerts;
 pub mod providers;
 pub mod shared_cache;
 pub mod telemetry_service;
 pub mod test_fixtures;
 pub mod tick_advisor;
 
+pub use alerts::{
+    AlertMetric, AlertSeverity, TelemetryAlert, TelemetryAlertEvaluator, TelemetryAlertRule,
+};
 pub use providers::{
     CpuProvider, CpuTopologyProvider, CpuTopologyTelemetry, CryptoAssetTelemetry, CryptoFinancialProvider,
     DedicatedGpuProvider, GpuProvider, GpuTelemetry, GpuVendor, LinuxProcfsProvider,

@@ -11,7 +11,7 @@ pub enum SyncOperation {
 }
 
 /// Offline Transaction Log Queue managing offline state persistence.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OfflineSyncQueue {
     queue: VecDeque<SyncOperation>,
     is_online: bool,

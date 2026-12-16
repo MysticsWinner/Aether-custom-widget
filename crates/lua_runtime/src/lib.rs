@@ -206,6 +206,44 @@ impl EmbeddedLuaPluginHost {
         Ok(res)
     }
 
+    /// Evaluates a Lua script under an explicit VM instruction-count execution limit (`FR-010`).
+    /// Aborts infinite loops cleanly via an `mlua` instruction hook without crashing or hanging.
+    pub fn execute_with_instruction_limit(
+        &self,
+        script: &str,
+        max_instructions: u32,
+    ) -> Result<String, LuaRuntimeError> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::Arc;
+
+        let step = 100.min(max_instructions.max(1));
+        let budget = max_instructions.max(1);
+        let executed = Arc::new(AtomicU32::new(0));
+        let executed_clone = executed.clone();
+
+        self.lua.set_hook(
+            mlua::HookTriggers::new().every_nth_instruction(step),
+            move |_lua, _debug| {
+                let total = executed_clone.fetch_add(step, Ordering::SeqCst) + step;
+                if total >= budget {
+                    Err(LuaError::RuntimeError(format!(
+                        "Lua instruction limit exceeded (max={budget})"
+                    )))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+
+        let eval_res = self.lua.load(script).eval::<String>();
+        self.lua.remove_hook();
+
+        match eval_res {
+            Ok(val) => Ok(val),
+            Err(e) => Err(LuaRuntimeError::LuaError(e)),
+        }
+    }
+
     pub fn cache(&self) -> &SharedTelemetryCache {
         &self.cache
     }
@@ -348,6 +386,26 @@ mod tests {
         // Should succeed without error
         let _ = reclaimed;
         assert!(host.used_memory_bytes() > 0);
+    }
+
+    #[test]
+    fn test_fr010_lua_instruction_limit_aborts_infinite_loop() {
+        let host = EmbeddedLuaPluginHost::new().unwrap();
+
+        let fast_res = host
+            .execute_with_instruction_limit("return tostring(21 * 2)", 10_000)
+            .unwrap();
+        assert_eq!(fast_res, "42");
+
+        let infinite_err = host
+            .execute_with_instruction_limit("while true do local x = 1 end return 'done'", 500)
+            .unwrap_err();
+        assert!(
+            infinite_err
+                .to_string()
+                .contains("Lua instruction limit exceeded"),
+            "Unexpected error: {infinite_err}"
+        );
     }
 }
 

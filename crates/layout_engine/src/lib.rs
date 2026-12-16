@@ -4,11 +4,70 @@ pub use position_store::{WidgetPositionSpec, WidgetPositionStore};
 use taffy::prelude::*;
 use widget_parser::WidgetManifest;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComputedBounds {
     pub x: f32,
     pub y: f32,
     pub width: f32,
     pub height: f32,
+}
+
+/// Grid snapping and non-overlapping layout placement solver (`FR-003`).
+pub struct GridSnapAligner;
+
+impl GridSnapAligner {
+    /// Snaps `(x, y)` coordinates to the nearest grid increment `grid_px`.
+    pub fn snap_to_grid(x: f32, y: f32, grid_px: f32) -> (f32, f32) {
+        let g = grid_px.max(1.0);
+        ((x / g).round() * g, (y / g).round() * g)
+    }
+
+    fn overlaps(a: &ComputedBounds, b: &ComputedBounds) -> bool {
+        a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+    }
+
+    /// Snaps `candidate` onto `grid_px` and scans row-major grid cells within `[canvas_w, canvas_h]`
+    /// to resolve collisions against `existing` widget rectangles.
+    pub fn resolve_overlap(
+        candidate: ComputedBounds,
+        existing: &[ComputedBounds],
+        canvas_w: f32,
+        canvas_h: f32,
+        grid_px: f32,
+    ) -> ComputedBounds {
+        let g = grid_px.max(1.0);
+        let (sx, sy) = Self::snap_to_grid(candidate.x.max(0.0), candidate.y.max(0.0), g);
+        let initial = ComputedBounds {
+            x: sx,
+            y: sy,
+            ..candidate
+        };
+        if existing.iter().all(|b| !Self::overlaps(&initial, b)) {
+            return initial;
+        }
+
+        let max_x = (canvas_w - candidate.width).max(0.0);
+        let max_y = (canvas_h - candidate.height).max(0.0);
+
+        let mut y = sy;
+        while y <= max_y {
+            let mut x = 0.0;
+            while x <= max_x {
+                let probe = ComputedBounds {
+                    x,
+                    y,
+                    ..candidate
+                };
+                if existing.iter().all(|b| !Self::overlaps(&probe, b)) {
+                    return probe;
+                }
+                x += g;
+            }
+            y += g;
+        }
+
+        initial
+    }
 }
 
 pub struct WidgetLayoutSolver {
@@ -94,5 +153,27 @@ mod tests {
 
         assert_eq!(bounds.width, 300.0);
         assert_eq!(bounds.height, 150.0);
+    }
+
+    #[test]
+    fn test_fr003_grid_snap_and_overlap_resolution() {
+        assert_eq!(GridSnapAligner::snap_to_grid(13.0, 29.0, 16.0), (16.0, 32.0));
+
+        let existing = vec![ComputedBounds {
+            x: 0.0,
+            y: 0.0,
+            width: 200.0,
+            height: 150.0,
+        }];
+        let candidate = ComputedBounds {
+            x: 10.0,
+            y: 12.0,
+            width: 200.0,
+            height: 150.0,
+        };
+        let resolved = GridSnapAligner::resolve_overlap(candidate, &existing, 1920.0, 1080.0, 16.0);
+        assert!(resolved.x >= 200.0 || resolved.y >= 150.0);
+        assert_eq!(resolved.x % 16.0, 0.0);
+        assert_eq!(resolved.y % 16.0, 0.0);
     }
 }

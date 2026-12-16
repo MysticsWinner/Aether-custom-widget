@@ -118,4 +118,29 @@ mod tests {
             AuthResult::DomainMismatch
         );
     }
+
+    #[test]
+    fn test_fr013_audit_logger_time_range_query_and_verified_export() {
+        let dir = tempdir().unwrap();
+        let log_path = dir.path().join("audit_fr013.log");
+        let mut logger = AuditLogger::new(&log_path);
+        logger.append_event("Boot", 1000).unwrap();
+        logger.append_event("WidgetMount", 2500).unwrap();
+        logger.append_event("PolicyApplied", 4000).unwrap();
+
+        let window = logger.query_time_range(2000, 4000);
+        assert_eq!(window.len(), 2);
+        assert_eq!(window[0].event, "WidgetMount");
+        assert_eq!(window[1].event, "PolicyApplied");
+
+        let report_json = logger.export_verified_report().unwrap();
+        assert!(report_json.contains("WidgetMount"));
+
+        // Corrupt the persisted log and ensure reload refuses verified export
+        let mut blocks: Vec<AuditBlock> = serde_json::from_str(&report_json).unwrap();
+        blocks[1].event = "TamperedEvent".to_string();
+        std::fs::write(&log_path, serde_json::to_string_pretty(&blocks).unwrap()).unwrap();
+        let tampered = AuditLogger::new(&log_path);
+        assert!(tampered.export_verified_report().is_err());
+    }
 }

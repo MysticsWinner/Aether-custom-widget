@@ -26,10 +26,10 @@ Aether is a next-generation desktop customization platform for **Windows 11** (`
 ### 1.3 Current State
 - **Phase**: Described as "Phase 16 — Production Release Candidate" in `AGENTS.md`. **[Verified]**
 - **Compilation**: `cargo check --workspace` passes with 0 errors. **[Verified]**
-- **Rust Test Count**: **405 tests** passing across all workspace crates and integration suites (`cargo test --workspace`). **[Verified]**
-- **C# GUI Tests**: **63 tests** passing across ViewModel, IPC, Snapshots, and Telemetry suites (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`). **[Verified]**
-- **Total Automated Test Count**: **468 / 468 tests passing** (100% pass rate). **[Verified]**
-- **Real Windows APIs**: Windows Hello WinRT (`UserConsentVerifier`), Windows Registry GPO (`RegOpenKeyExW`, `RegQueryValueExW`), Direct3D 11 hardware device (`D3D11CreateDevice`), Direct2D & DirectWrite native factories (`D2D1CreateFactory`, `DWriteCreateFactory`), Windows Add/Remove Programs uninstall registry keys (`RegCreateKeyExW`, `RegDeleteKeyW`), Standard IPFS CIDv1 multihashes, DirectComposition sub-pixel glyphs, and real network OTLP/CRDT sockets verified. **[Verified]**
+- **Rust Test Count**: **452 tests** passing across all workspace crates and integration/workflow suites (`cargo test --workspace`, zero `cargo check --workspace --all-targets` warnings). **[Verified]**
+- **C# GUI Tests**: **66 tests** passing across ViewModel, IPC, Snapshots, and Telemetry suites (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`). **[Verified]**
+- **Total Automated Test Count**: **518 / 518 tests passing** (100% pass rate), including all 20 functional requirements (`FR-001`–`FR-020`), XAML UI wiring, and IPC/CLI handlers. **[Verified]**
+- **Real Windows APIs & Executed Workflows**: Windows Hello WinRT (`UserConsentVerifier`), Windows Registry GPO (`RegOpenKeyExW`, `RegQueryValueExW`), Direct3D 11 live swapchain & DirectComposition (`D3D11CreateDevice`, `CreateSwapChainForComposition`, `DCompositionCreateDevice`) wired to `Direct2DRenderer`, retained Direct2D & DirectWrite factories (`D2D1CreateFactory`, `DWriteCreateFactory`, `CreateTextLayout`), Win32 crash minidumps (`MiniDumpWriteDump`), CNG AES-256-GCM encrypted WAL (`BCryptEncrypt`/`BCryptDecrypt`), AppContainer SID derivation (`DeriveAppContainerSidFromAppContainerName`) + child Job isolation + Wasm v1 stack-machine interpreter, Windows Service SCM (`OpenSCManagerW`, `QueryServiceStatus`), wallpaper/BMP pixel palette extraction (`SystemParametersInfoW`), Windows Add/Remove Programs uninstall registry keys (`RegCreateKeyExW`, `RegDeleteKeyW`), disk `.cwp` pack/unpack + Ed25519 package store, Standard IPFS CIDv1 multihashes, and live two-peer TCP OTLP/CRDT sockets verified. **[Verified]**
 
 
 ### 1.4 Key Terminology

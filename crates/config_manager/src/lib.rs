@@ -13,7 +13,7 @@ pub use context_aware::{ContextAwareEngine, ContextSignal};
 pub use desktop_profiles::{DesktopProfile, ProfileManager, ProfileType};
 pub use manager::ConfigManager;
 pub use migration::{Migration, MigrationEngine};
-pub use snapshot::SnapshotManager;
+pub use snapshot::{SnapshotDiff, SnapshotManager};
 pub use transaction::ConfigTransaction;
 pub use types::{ConfigHeader, Snapshot, SnapshotMeta, WidgetSnapshot};
 pub use validator::ConfigValidator;
@@ -180,5 +180,52 @@ mod tests {
         assert_eq!(list.len(), 2);
         // S1 (oldest) should have been auto-deleted by rotation
         assert!(!list.iter().any(|s| s.id == s1.id));
+    }
+
+    #[test]
+    fn test_fr006_snapshot_diff_and_deterministic_checksum() {
+        let dir = tempdir().unwrap();
+        let manager = SnapshotManager::new(dir.path(), 10);
+
+        let mut s1 = manager
+            .create_snapshot("Base", json!({"fps": 60}), json!({"grid": 16}), json!({"mode": "dark"}), 1000)
+            .unwrap();
+        s1.widget_states.push(WidgetSnapshot {
+            widget_id: "clock".into(),
+            version: "1.0.0".into(),
+            config: json!({}),
+        });
+        std::fs::write(
+            dir.path().join(format!("{}.snapshot.json", s1.id)),
+            serde_json::to_string_pretty(&s1).unwrap(),
+        )
+        .unwrap();
+
+        let mut s2 = manager
+            .create_snapshot("Updated", json!({"fps": 144}), json!({"grid": 16}), json!({"mode": "light"}), 2000)
+            .unwrap();
+        s2.widget_states.push(WidgetSnapshot {
+            widget_id: "weather".into(),
+            version: "1.0.0".into(),
+            config: json!({}),
+        });
+        std::fs::write(
+            dir.path().join(format!("{}.snapshot.json", s2.id)),
+            serde_json::to_string_pretty(&s2).unwrap(),
+        )
+        .unwrap();
+
+        let diff = manager.diff_snapshots(&s1.id, &s2.id).unwrap();
+        assert_eq!(diff.added_widgets, vec!["weather".to_string()]);
+        assert_eq!(diff.removed_widgets, vec!["clock".to_string()]);
+        assert!(diff.settings_changed);
+        assert!(!diff.layout_changed);
+        assert!(diff.theme_changed);
+
+        let c1 = SnapshotManager::compute_snapshot_checksum(&s1);
+        let c2 = SnapshotManager::compute_snapshot_checksum(&s1);
+        assert_eq!(c1.len(), 64);
+        assert_eq!(c1, c2);
+        assert_ne!(c1, SnapshotManager::compute_snapshot_checksum(&s2));
     }
 }

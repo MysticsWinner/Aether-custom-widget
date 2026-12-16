@@ -322,7 +322,12 @@ mod tests {
         });
 
         assert_eq!(executed.load(Ordering::SeqCst), 0);
-        sleep(Duration::from_millis(40)).await;
+        for _ in 0..20 {
+            sleep(Duration::from_millis(10)).await;
+            if executed.load(Ordering::SeqCst) == 1 {
+                break;
+            }
+        }
         assert_eq!(executed.load(Ordering::SeqCst), 1);
     }
 

@@ -1,6 +1,7 @@
 use crate::package::WidgetPackage;
 use crate::security::Ed25519Verifier;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use tracing::{info, warn};
 
 /// Package Manager supporting npm-like CLI commands (`install weather-widget`, `install spotify-widget`, `install taskbar-plus`).
@@ -8,6 +9,8 @@ pub struct PackageManager {
     installed_packages: HashMap<String, WidgetPackage>,
     version_history: HashMap<String, Vec<WidgetPackage>>,
     registry: HashMap<String, WidgetPackage>,
+    /// Optional disk root directory where verified `.cwp` archives and manifests are stored.
+    storage_dir: Option<PathBuf>,
     /// The marketplace Ed25519 signing key (would be securely stored server-side in production).
     marketplace_signing_key: [u8; 32],
     /// The marketplace Ed25519 public key used to verify package signatures.
@@ -32,9 +35,30 @@ impl PackageManager {
             installed_packages: HashMap::new(),
             version_history: HashMap::new(),
             registry,
+            storage_dir: None,
             marketplace_signing_key: sk,
             marketplace_public_key: pk,
         }
+    }
+
+    /// Sets a custom disk directory for persisted package installations.
+    pub fn with_storage_dir(mut self, dir: PathBuf) -> Self {
+        self.storage_dir = Some(dir);
+        self
+    }
+
+    /// Pins a trusted Ed25519 public key for signature verification.
+    pub fn with_trusted_public_key(mut self, pk: [u8; 32]) -> Self {
+        self.marketplace_public_key = pk;
+        self
+    }
+
+    pub fn signing_key(&self) -> [u8; 32] {
+        self.marketplace_signing_key
+    }
+
+    pub fn public_key(&self) -> [u8; 32] {
+        self.marketplace_public_key
     }
 
     /// Registers a custom package into the marketplace catalog for testing/extensions.
@@ -74,6 +98,62 @@ impl PackageManager {
         );
 
         Ok(pkg)
+    }
+
+    /// Verifies an external `.cwp` archive payload against `marketplace_public_key` using Ed25519,
+    /// writes `payload.cwp` and `package.json` atomically into `<storage_dir>/<id>/<version>/`,
+    /// and registers the package as installed.
+    pub fn install_verified_archive(
+        &mut self,
+        pkg: WidgetPackage,
+        payload: &[u8],
+        signature: &[u8],
+    ) -> anyhow::Result<PathBuf> {
+        if pkg.id.contains(['/', '\\']) || pkg.id.contains("..") || pkg.version.contains(['/', '\\']) || pkg.version.contains("..") {
+            anyhow::bail!("Invalid package identifier or version path component");
+        }
+
+        if !Ed25519Verifier::verify_package(&pkg.id, payload, signature, &self.marketplace_public_key) {
+            anyhow::bail!(
+                "Ed25519 signature verification failed for package '{}'",
+                pkg.id
+            );
+        }
+
+        let root = self.storage_dir.clone().unwrap_or_else(|| {
+            std::env::var("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| std::env::temp_dir())
+                .join("Aether")
+                .join("packages")
+        });
+
+        let pkg_dir = root.join(&pkg.id).join(&pkg.version);
+        std::fs::create_dir_all(&pkg_dir)?;
+
+        // Atomic write via temp files
+        let cwp_tmp = pkg_dir.join("payload.cwp.tmp");
+        let cwp_dest = pkg_dir.join("payload.cwp");
+        std::fs::write(&cwp_tmp, payload)?;
+        std::fs::rename(&cwp_tmp, &cwp_dest)?;
+
+        let meta_tmp = pkg_dir.join("package.json.tmp");
+        let meta_dest = pkg_dir.join("package.json");
+        std::fs::write(&meta_tmp, serde_json::to_vec_pretty(&pkg)?)?;
+        std::fs::rename(&meta_tmp, &meta_dest)?;
+
+        if let Some(existing) = self.installed_packages.get(&pkg.id) {
+            self.version_history
+                .entry(pkg.id.clone())
+                .or_default()
+                .push(existing.clone());
+        }
+        self.installed_packages.insert(pkg.id.clone(), pkg.clone());
+        info!(
+            "Installed Ed25519-verified archive '{}' v{} to {:?}",
+            pkg.id, pkg.version, pkg_dir
+        );
+        Ok(pkg_dir)
     }
 
     /// Reverts an installed package to a previous version stored in its version history.
@@ -180,5 +260,53 @@ mod tests {
         let reverted = pm.revert_to_previous_version("weather-widget").unwrap();
         assert_eq!(reverted.version, "1.2.0");
         assert_eq!(pm.get_installed("weather-widget").unwrap().version, "1.2.0");
+    }
+
+    #[test]
+    fn test_install_verified_archive_writes_to_disk() {
+        let store_root = std::env::temp_dir().join("aether_pkg_disk_store_test");
+        let _ = std::fs::remove_dir_all(&store_root);
+
+        let (sk, pk) = Ed25519Verifier::generate_keypair();
+        let mut pm = PackageManager::new()
+            .with_storage_dir(store_root.clone())
+            .with_trusted_public_key(pk);
+
+        let pkg = WidgetPackage::new("solar-clock", "Solar Clock", "1.0.0", "Aether");
+        let payload = b"AETHCWP1\x02\x00\x00\x00{}BINARYDATA";
+        let sig = Ed25519Verifier::sign_payload(payload, &sk);
+
+        let installed_dir = pm
+            .install_verified_archive(pkg, payload, &sig)
+            .expect("Verified archive installation must succeed");
+
+        assert!(installed_dir.join("payload.cwp").exists());
+        assert!(installed_dir.join("package.json").exists());
+        assert_eq!(std::fs::read(installed_dir.join("payload.cwp")).unwrap(), payload);
+        assert!(pm.is_installed("solar-clock"));
+
+        let _ = std::fs::remove_dir_all(&store_root);
+    }
+
+    #[test]
+    fn test_install_verified_archive_rejects_tampered_payload() {
+        let store_root = std::env::temp_dir().join("aether_pkg_tamper_test");
+        let _ = std::fs::remove_dir_all(&store_root);
+
+        let (sk, pk) = Ed25519Verifier::generate_keypair();
+        let mut pm = PackageManager::new()
+            .with_storage_dir(store_root.clone())
+            .with_trusted_public_key(pk);
+
+        let pkg = WidgetPackage::new("solar-clock", "Solar Clock", "1.0.0", "Aether");
+        let payload = b"AETHCWP1\x02\x00\x00\x00{}LEGITDATA";
+        let sig = Ed25519Verifier::sign_payload(payload, &sk);
+
+        let tampered_payload = b"AETHCWP1\x02\x00\x00\x00{}MALICIOUS";
+        let res = pm.install_verified_archive(pkg, tampered_payload, &sig);
+        assert!(res.is_err(), "Tampered payload must be rejected");
+        assert!(!pm.is_installed("solar-clock"));
+
+        let _ = std::fs::remove_dir_all(&store_root);
     }
 }

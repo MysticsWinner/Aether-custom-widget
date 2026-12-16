@@ -29,6 +29,7 @@ public sealed partial class DiagnosticsPage : Page
         _vm = App.Services.GetRequiredService<DiagnosticsViewModel>();
         _processManager = App.Services.GetRequiredService<IProcessManagerService>();
         this.InitializeComponent();
+        CommandHistoryBox.ItemsSource = _vm.CommandHistory;
 
         // Dynamically resolve the logs directory
         _logsDirectory = Path.Combine(_processManager.WorkspaceRoot, "logs");
@@ -78,7 +79,10 @@ public sealed partial class DiagnosticsPage : Page
         // Auto-refresh log contents in viewer if active
         if (!string.IsNullOrEmpty(_selectedFilePath) && File.Exists(_selectedFilePath))
         {
-            LoadLogFileContents(_selectedFilePath, levelFilter: LevelFilter.SelectedItem is ComboBoxItem item ? item.Content?.ToString() ?? "All" : "All");
+            LoadLogFileContents(
+                _selectedFilePath,
+                levelFilter: LevelFilter.SelectedItem is ComboBoxItem item ? item.Content?.ToString() ?? "All" : "All",
+                searchFilter: _vm.SearchFilter);
         }
     }
 
@@ -108,7 +112,7 @@ public sealed partial class DiagnosticsPage : Page
         }
     }
 
-    private void LoadLogFileContents(string filePath, string levelFilter)
+    private void LoadLogFileContents(string filePath, string levelFilter, string searchFilter = "")
     {
         try
         {
@@ -122,6 +126,7 @@ public sealed partial class DiagnosticsPage : Page
             using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var reader = new StreamReader(fs);
             var lines = new List<string>();
+            bool hasSearch = !string.IsNullOrWhiteSpace(searchFilter);
             while (!reader.EndOfStream)
             {
                 var line = reader.ReadLine();
@@ -134,6 +139,10 @@ public sealed partial class DiagnosticsPage : Page
                         {
                             continue;
                         }
+                    }
+                    if (hasSearch && !line.Contains(searchFilter, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
                     }
                     lines.Add(line);
                 }
@@ -172,7 +181,10 @@ public sealed partial class DiagnosticsPage : Page
         {
             _selectedFilePath = Path.Combine(_logsDirectory, fileName);
             SelectedLogTitle.Text = $"Recent Logs ({fileName})";
-            LoadLogFileContents(_selectedFilePath, levelFilter: LevelFilter.SelectedItem is ComboBoxItem item ? item.Content?.ToString() ?? "All" : "All");
+            LoadLogFileContents(
+                _selectedFilePath,
+                levelFilter: LevelFilter.SelectedItem is ComboBoxItem item ? item.Content?.ToString() ?? "All" : "All",
+                searchFilter: _vm.SearchFilter);
         }
         else
         {
@@ -277,8 +289,46 @@ public sealed partial class DiagnosticsPage : Page
             DashboardLogger.Debug(LogSource, $"Log filter changed to: {filter}");
             if (!string.IsNullOrEmpty(_selectedFilePath))
             {
-                LoadLogFileContents(_selectedFilePath, filter);
+                LoadLogFileContents(_selectedFilePath, filter, _vm.SearchFilter);
             }
+        }
+    }
+
+    private void LogSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_vm != null)
+        {
+            _vm.SearchFilter = LogSearchBox.Text;
+            if (!string.IsNullOrEmpty(_selectedFilePath))
+            {
+                string filter = LevelFilter.SelectedItem is ComboBoxItem item ? item.Content?.ToString() ?? "All" : "All";
+                LoadLogFileContents(_selectedFilePath, filter, _vm.SearchFilter);
+            }
+        }
+    }
+
+    private void ExportFilteredBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(_logsDirectory);
+            string content = _vm.FilteredEntries.Count > 0 ? _vm.ExportLogsToText() : LogContentBox.Text;
+            string outPath = Path.Combine(_logsDirectory, $"diagnostics_export_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
+            File.WriteAllText(outPath, content);
+            LogStatusText.Text = $"Exported filtered logs to '{Path.GetFileName(outPath)}'.";
+            DashboardLogger.Info(LogSource, $"Exported filtered diagnostics logs to {outPath}");
+        }
+        catch (Exception ex)
+        {
+            LogStatusText.Text = $"Failed to export logs: {ex.Message}";
+        }
+    }
+
+    private void CommandHistoryBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (CommandHistoryBox.SelectedItem is string cmd && !string.IsNullOrWhiteSpace(cmd))
+        {
+            CommandInput.Text = cmd;
         }
     }
 }

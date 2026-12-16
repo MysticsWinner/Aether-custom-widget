@@ -102,6 +102,8 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <TextBox x:Name="LogSearchBox" Width="180" PlaceholderText="Filter logs..."
+                                     TextChanged="LogSearchBox_TextChanged" />
                             <ComboBox x:Name="LevelFilter" Width="110" SelectedIndex="0" 
                                       SelectionChanged="LevelFilter_SelectionChanged">
                                 <ComboBoxItem Content="All" />
@@ -111,6 +113,7 @@
                                 <ComboBoxItem Content="WARN" />
                                 <ComboBoxItem Content="ERROR" />
                             </ComboBox>
+                            <Button Content="💾 Export" Click="ExportFilteredBtn_Click" Padding="10,6,10,6" CornerRadius="4" />
                             <Button Content="📋 Copy" Click="CopyLogBtn_Click" Padding="10,6,10,6" CornerRadius="4" />
                             <Button Content="🗑️ Clear File" Click="ClearLogFileBtn_Click" Padding="10,6,10,6" CornerRadius="4" />
                         </StackPanel>
@@ -138,17 +141,22 @@
 
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <TextBox x:Name="CommandInput" Grid.Column="0"
+                    <ComboBox x:Name="CommandHistoryBox" Grid.Column="0" Width="180"
+                              PlaceholderText="History..."
+                              SelectionChanged="CommandHistoryBox_SelectionChanged" />
+
+                    <TextBox x:Name="CommandInput" Grid.Column="1"
                              PlaceholderText='e.g. "GetStatus" or {"LoadWidget":{"manifest_path":"..."}}'
                              Text='"GetStatus"'
                              FontFamily="Cascadia Code,Consolas" FontSize="13"
                              AcceptsReturn="False" />
 
-                    <Button Grid.Column="1" Content="Send" Click="SendBtn_Click"
+                    <Button Grid.Column="2" Content="Send" Click="SendBtn_Click"
                             Style="{StaticResource AccentButtonStyle}"
                             Padding="20,8,20,8" CornerRadius="4" />
                 </Grid>

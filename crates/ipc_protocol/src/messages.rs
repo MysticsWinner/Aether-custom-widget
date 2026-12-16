@@ -180,6 +180,23 @@ pub enum ControlCommand {
     },
     /// Query current garbage collection statistics and memory reclamation metrics
     GetGarbageCollectionStats,
+    /// Evaluate real-time hardware telemetry against warning/critical alert thresholds (`FR-011`)
+    EvaluateTelemetryAlerts {
+        cpu_warn: f64,
+        cpu_crit: f64,
+        mem_warn_mb: f64,
+        mem_crit_mb: f64,
+    },
+    /// Verify whether a widget is permitted to access an outbound domain under firewall policy (`FR-008`)
+    CheckNetworkFirewall {
+        widget_id: String,
+        domain: String,
+        max_requests_per_min: usize,
+    },
+    /// Strictly validate a `widget.toml` manifest schema against FR-002 rules
+    ValidateWidgetManifest { manifest_path: String },
+    /// Run static security and structural linting on a widget directory (`FR-018`)
+    LintWidgetDirectory { dir_path: String },
 }
 
 /// Logical domain categorization for `ControlCommand` routing and telemetry auditing (`FI-003` / `AC-002`).
@@ -247,7 +264,9 @@ impl ControlCommand {
             | Self::GetResourceCacheStats
             | Self::InspectWidget { .. }
             | Self::ToggleLayoutGrid { .. }
-            | Self::GetExtendedWidgetInspector { .. } => CommandDomain::Diagnostics,
+            | Self::GetExtendedWidgetInspector { .. }
+            | Self::ValidateWidgetManifest { .. }
+            | Self::LintWidgetDirectory { .. } => CommandDomain::Diagnostics,
 
             Self::CreateSnapshot { .. }
             | Self::ListSnapshots
@@ -258,7 +277,8 @@ impl ControlCommand {
 
             Self::RequestCapabilityToken { .. }
             | Self::RevokeCapabilityToken { .. }
-            | Self::GetCapabilityGrants { .. } => CommandDomain::Security,
+            | Self::GetCapabilityGrants { .. }
+            | Self::CheckNetworkFirewall { .. } => CommandDomain::Security,
 
             Self::StartRecording
             | Self::StopRecording
@@ -267,7 +287,8 @@ impl ControlCommand {
             | Self::GetObservabilityStatus
             | Self::GetPrometheusMetrics
             | Self::GenerateMinidump { .. }
-            | Self::ListMinidumps => CommandDomain::Observability,
+            | Self::ListMinidumps
+            | Self::EvaluateTelemetryAlerts { .. } => CommandDomain::Observability,
 
             Self::SearchMarketplace { .. } => CommandDomain::Marketplace,
 
@@ -431,6 +452,14 @@ impl ControlCommand {
                     widget_id,
                 })
             }
+            Self::ValidateWidgetManifest { manifest_path } => {
+                DomainCommand::Diagnostics(DiagnosticsCommand::ValidateWidgetManifest {
+                    manifest_path,
+                })
+            }
+            Self::LintWidgetDirectory { dir_path } => {
+                DomainCommand::Diagnostics(DiagnosticsCommand::LintWidgetDirectory { dir_path })
+            }
 
             Self::CreateSnapshot { name } => {
                 DomainCommand::Snapshot(SnapshotCommand::CreateSnapshot { name })
@@ -462,6 +491,15 @@ impl ControlCommand {
             Self::GetCapabilityGrants { widget_id } => {
                 DomainCommand::Security(SecurityCommand::GetCapabilityGrants { widget_id })
             }
+            Self::CheckNetworkFirewall {
+                widget_id,
+                domain,
+                max_requests_per_min,
+            } => DomainCommand::Security(SecurityCommand::CheckNetworkFirewall {
+                widget_id,
+                domain,
+                max_requests_per_min,
+            }),
 
             Self::StartRecording => {
                 DomainCommand::Observability(ObservabilityCommand::StartRecording)
@@ -485,6 +523,17 @@ impl ControlCommand {
             Self::ListMinidumps => {
                 DomainCommand::Observability(ObservabilityCommand::ListMinidumps)
             }
+            Self::EvaluateTelemetryAlerts {
+                cpu_warn,
+                cpu_crit,
+                mem_warn_mb,
+                mem_crit_mb,
+            } => DomainCommand::Observability(ObservabilityCommand::EvaluateTelemetryAlerts {
+                cpu_warn,
+                cpu_crit,
+                mem_warn_mb,
+                mem_crit_mb,
+            }),
 
             Self::SearchMarketplace { query, category } => {
                 DomainCommand::Marketplace(MarketplaceCommand::SearchMarketplace { query, category })
@@ -622,6 +671,8 @@ pub enum DiagnosticsCommand {
     InspectWidget { widget_id: String },
     ToggleLayoutGrid { enabled: bool },
     GetExtendedWidgetInspector { widget_id: String },
+    ValidateWidgetManifest { manifest_path: String },
+    LintWidgetDirectory { dir_path: String },
 }
 
 /// Transactional snapshot domain commands (`FI-003` / `AC-002`).
@@ -641,6 +692,11 @@ pub enum SecurityCommand {
     RequestCapabilityToken { widget_id: String, capability: String },
     RevokeCapabilityToken { token_id: String },
     GetCapabilityGrants { widget_id: Option<String> },
+    CheckNetworkFirewall {
+        widget_id: String,
+        domain: String,
+        max_requests_per_min: usize,
+    },
 }
 
 /// Event stream recording, Prometheus, and minidump observability domain commands (`FI-003` / `AC-002`).
@@ -654,6 +710,12 @@ pub enum ObservabilityCommand {
     GetPrometheusMetrics,
     GenerateMinidump { reason: String },
     ListMinidumps,
+    EvaluateTelemetryAlerts {
+        cpu_warn: f64,
+        cpu_crit: f64,
+        mem_warn_mb: f64,
+        mem_crit_mb: f64,
+    },
 }
 
 /// Marketplace search and catalog domain commands (`FI-003` / `AC-002`).
@@ -874,6 +936,12 @@ impl DomainCommand {
                 DiagnosticsCommand::GetExtendedWidgetInspector { widget_id } => {
                     ControlCommand::GetExtendedWidgetInspector { widget_id }
                 }
+                DiagnosticsCommand::ValidateWidgetManifest { manifest_path } => {
+                    ControlCommand::ValidateWidgetManifest { manifest_path }
+                }
+                DiagnosticsCommand::LintWidgetDirectory { dir_path } => {
+                    ControlCommand::LintWidgetDirectory { dir_path }
+                }
             },
             Self::Snapshot(s) => match s {
                 SnapshotCommand::CreateSnapshot { name } => {
@@ -907,6 +975,15 @@ impl DomainCommand {
                 SecurityCommand::GetCapabilityGrants { widget_id } => {
                     ControlCommand::GetCapabilityGrants { widget_id }
                 }
+                SecurityCommand::CheckNetworkFirewall {
+                    widget_id,
+                    domain,
+                    max_requests_per_min,
+                } => ControlCommand::CheckNetworkFirewall {
+                    widget_id,
+                    domain,
+                    max_requests_per_min,
+                },
             },
             Self::Observability(o) => match o {
                 ObservabilityCommand::StartRecording => ControlCommand::StartRecording,
@@ -923,6 +1000,17 @@ impl DomainCommand {
                     ControlCommand::GenerateMinidump { reason }
                 }
                 ObservabilityCommand::ListMinidumps => ControlCommand::ListMinidumps,
+                ObservabilityCommand::EvaluateTelemetryAlerts {
+                    cpu_warn,
+                    cpu_crit,
+                    mem_warn_mb,
+                    mem_crit_mb,
+                } => ControlCommand::EvaluateTelemetryAlerts {
+                    cpu_warn,
+                    cpu_crit,
+                    mem_warn_mb,
+                    mem_crit_mb,
+                },
             },
             Self::Marketplace(m) => match m {
                 MarketplaceCommand::SearchMarketplace { query, category } => {
@@ -1396,6 +1484,35 @@ mod tests {
             assert_eq!(domain_cmd.domain(), cmd.domain());
             let roundtripped = domain_cmd.into_control_command();
             assert_eq!(roundtripped, cmd);
+        }
+    }
+
+    #[test]
+    fn test_fr_ipc_new_commands_domain_roundtrip() {
+        let samples = vec![
+            ControlCommand::EvaluateTelemetryAlerts {
+                cpu_warn: 75.0,
+                cpu_crit: 90.0,
+                mem_warn_mb: 12000.0,
+                mem_crit_mb: 15000.0,
+            },
+            ControlCommand::CheckNetworkFirewall {
+                widget_id: "weather_w".to_string(),
+                domain: "api.open-meteo.com".to_string(),
+                max_requests_per_min: 30,
+            },
+            ControlCommand::ValidateWidgetManifest {
+                manifest_path: "crates/perf_monitor_widget/widget.toml".to_string(),
+            },
+            ControlCommand::LintWidgetDirectory {
+                dir_path: "crates/perf_monitor_widget".to_string(),
+            },
+        ];
+
+        for cmd in samples {
+            let domain_cmd = cmd.into_domain_command();
+            assert_eq!(domain_cmd.domain(), cmd.domain());
+            assert_eq!(domain_cmd.into_control_command(), cmd);
         }
     }
 }

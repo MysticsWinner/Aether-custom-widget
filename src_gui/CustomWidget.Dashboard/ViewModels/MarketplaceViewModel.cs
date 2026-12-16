@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CustomWidget.Dashboard.Services;
@@ -94,25 +95,118 @@ public partial class MarketplaceViewModel : ObservableObject
 
         try
         {
-            var sampleCatalog = new List<MarketplacePackageItem>
+            var livePackages = new List<MarketplacePackageItem>();
+            bool loadedFromIpc = false;
+
+            try
             {
-                new() { Id = "com.aether.system-monitor", Name = "Cyberpunk Performance Matrix", Version = "1.4.0", Author = "Aether Core Team", Category = "Monitoring", Rating = 4.9, Downloads = 14200, IsSignatureVerified = true, Capabilities = "SystemInfo, DirectComposition", Description = "Futuristic glowing neon hardware monitor widget with CPU, GPU, RAM, and thermals.", IsInstalled = true },
-                new() { Id = "com.aether.weather-radar", Name = "Aero Weather Radar HD", Version = "2.1.0", Author = "MeteoLab Studio", Category = "Utilities", Rating = 4.8, Downloads = 9850, IsSignatureVerified = true, Capabilities = "Network, Geolocation", Description = "Live doppler radar, temperature timeline, and precipitation forecasts with blur effects.", IsInstalled = false },
-                new() { Id = "com.aether.audio-visualizer", Name = "Spectra Audio Visualizer", Version = "1.0.2", Author = "SoundCraft", Category = "Media", Rating = 4.7, Downloads = 8300, IsSignatureVerified = true, Capabilities = "WASAPI Audio Loopback", Description = "144Hz high-fps desktop spectrum analyzer responding live to system audio playback.", IsInstalled = false },
-                new() { Id = "com.aether.network-hud", Name = "Bandwidth HUD Pro", Version = "0.9.5", Author = "Aether Core Team", Category = "Monitoring", Rating = 4.6, Downloads = 6100, IsSignatureVerified = true, Capabilities = "NetworkMetrics", Description = "Ultra-compact network upload/download speed ticker with latency ping indicators.", IsInstalled = true },
-                new() { Id = "com.aether.clock-glass", Name = "Mica Digital Clock & Date", Version = "3.0.1", Author = "Fluent Design Works", Category = "Clock", Rating = 4.9, Downloads = 22400, IsSignatureVerified = true, Capabilities = "DisplayTarget", Description = "Sleek Windows 11 Mica backdrop digital clock with custom typography and accent color sync.", IsInstalled = false },
-                new() { Id = "com.aether.ai-prompt-box", Name = "AI Quick Desktop Companion", Version = "1.1.0", Author = "AI Labs", Category = "Productivity", Rating = 4.8, Downloads = 5300, IsSignatureVerified = true, Capabilities = "AI Engine Pipeline", Description = "Natural language desktop assistant for instant workflow automation and layout synthesis.", IsInstalled = false }
-            };
+                var ipcJson = await _ipc.SearchMarketplaceAsync("");
+                if (!string.IsNullOrWhiteSpace(ipcJson))
+                {
+                    using var doc = JsonDocument.Parse(ipcJson);
+                    var root = doc.RootElement;
+                    if (root.TryGetProperty("status", out var statusEl)
+                        && string.Equals(statusEl.GetString(), "ok", StringComparison.OrdinalIgnoreCase)
+                        && root.TryGetProperty("results", out var resultsEl)
+                        && resultsEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in resultsEl.EnumerateArray())
+                        {
+                            var id = item.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                            var name = item.TryGetProperty("name", out var nameEl) ? nameEl.GetString() ?? id : id;
+                            if (string.IsNullOrWhiteSpace(id) && string.IsNullOrWhiteSpace(name))
+                            {
+                                continue;
+                            }
 
-            _allPackages.Clear();
-            _allPackages.AddRange(sampleCatalog);
+                            var version = item.TryGetProperty("version", out var verEl) ? verEl.GetString() ?? "1.0.0" : "1.0.0";
+                            var author = item.TryGetProperty("author", out var authEl) ? authEl.GetString() ?? "Aether Community" : "Aether Community";
+                            var category = item.TryGetProperty("category", out var catEl) ? catEl.GetString() ?? "Utilities" : "Utilities";
+                            var description = item.TryGetProperty("description", out var descEl) ? descEl.GetString() ?? "" : "";
 
-            // B14 Fix: Removed dead IPC code that fetched but never processed the remote catalog.
-            // When real marketplace backend exists, add proper response parsing here.
-            DashboardLogger.Debug(LogSource, "Marketplace catalog loaded from local sample data");
+                            double rating = 4.8;
+                            if (item.TryGetProperty("rating", out var ratEl) && ratEl.TryGetDouble(out var rVal))
+                            {
+                                rating = rVal;
+                            }
 
-            FilterCatalog();
-            StatusMessage = $"Catalog loaded — {_allPackages.Count} verified packages available";
+                            int downloads = 0;
+                            if (item.TryGetProperty("downloads", out var dlEl) && dlEl.TryGetInt32(out var dlVal))
+                            {
+                                downloads = dlVal;
+                            }
+                            else if (item.TryGetProperty("publisher", out var pubEl)
+                                && pubEl.ValueKind == JsonValueKind.Object
+                                && pubEl.TryGetProperty("downloads", out var pubDlEl)
+                                && pubDlEl.TryGetInt32(out var pubDlVal))
+                            {
+                                downloads = pubDlVal;
+                            }
+
+                            bool verified = true;
+                            if (item.TryGetProperty("verified", out var verBool) && verBool.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            {
+                                verified = verBool.GetBoolean();
+                            }
+                            else if (item.TryGetProperty("is_verified", out var isVerBool) && isVerBool.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                            {
+                                verified = isVerBool.GetBoolean();
+                            }
+
+                            livePackages.Add(new MarketplacePackageItem
+                            {
+                                Id = id,
+                                Name = name,
+                                Version = version,
+                                Author = author,
+                                Category = category,
+                                Rating = rating,
+                                Downloads = downloads,
+                                IsSignatureVerified = verified,
+                                Capabilities = "SystemMetrics",
+                                Description = description,
+                                IsInstalled = false
+                            });
+                        }
+
+                        if (livePackages.Count > 0)
+                        {
+                            loadedFromIpc = true;
+                        }
+                    }
+                }
+            }
+            catch (Exception ipcEx)
+            {
+                DashboardLogger.Debug(LogSource, $"Live IPC marketplace query fell back to bundled catalog: {ipcEx.Message}");
+            }
+
+            if (loadedFromIpc)
+            {
+                _allPackages.Clear();
+                _allPackages.AddRange(livePackages);
+                DashboardLogger.Debug(LogSource, $"Marketplace catalog loaded from live IPC ({_allPackages.Count} packages)");
+                FilterCatalog();
+                StatusMessage = $"Catalog loaded from engine IPC — {_allPackages.Count} verified packages available";
+            }
+            else
+            {
+                var bundledCatalog = new List<MarketplacePackageItem>
+                {
+                    new() { Id = "com.aether.system-monitor", Name = "Cyberpunk Performance Matrix", Version = "1.4.0", Author = "Aether Core Team", Category = "Monitoring", Rating = 4.9, Downloads = 14200, IsSignatureVerified = true, Capabilities = "SystemInfo, DirectComposition", Description = "Futuristic glowing neon hardware monitor widget with CPU, GPU, RAM, and thermals.", IsInstalled = true },
+                    new() { Id = "com.aether.weather-radar", Name = "Aero Weather Radar HD", Version = "2.1.0", Author = "MeteoLab Studio", Category = "Utilities", Rating = 4.8, Downloads = 9850, IsSignatureVerified = true, Capabilities = "Network, Geolocation", Description = "Live doppler radar, temperature timeline, and precipitation forecasts with blur effects.", IsInstalled = false },
+                    new() { Id = "com.aether.audio-visualizer", Name = "Spectra Audio Visualizer", Version = "1.0.2", Author = "SoundCraft", Category = "Media", Rating = 4.7, Downloads = 8300, IsSignatureVerified = true, Capabilities = "WASAPI Audio Loopback", Description = "144Hz high-fps desktop spectrum analyzer responding live to system audio playback.", IsInstalled = false },
+                    new() { Id = "com.aether.network-hud", Name = "Bandwidth HUD Pro", Version = "0.9.5", Author = "Aether Core Team", Category = "Monitoring", Rating = 4.6, Downloads = 6100, IsSignatureVerified = true, Capabilities = "NetworkMetrics", Description = "Ultra-compact network upload/download speed ticker with latency ping indicators.", IsInstalled = true },
+                    new() { Id = "com.aether.clock-glass", Name = "Mica Digital Clock & Date", Version = "3.0.1", Author = "Fluent Design Works", Category = "Clock", Rating = 4.9, Downloads = 22400, IsSignatureVerified = true, Capabilities = "DisplayTarget", Description = "Sleek Windows 11 Mica backdrop digital clock with custom typography and accent color sync.", IsInstalled = false },
+                    new() { Id = "com.aether.ai-prompt-box", Name = "AI Quick Desktop Companion", Version = "1.1.0", Author = "AI Labs", Category = "Productivity", Rating = 4.8, Downloads = 5300, IsSignatureVerified = true, Capabilities = "AI Engine Pipeline", Description = "Natural language desktop assistant for instant workflow automation and layout synthesis.", IsInstalled = false }
+                };
+
+                _allPackages.Clear();
+                _allPackages.AddRange(bundledCatalog);
+                DashboardLogger.Debug(LogSource, "Marketplace catalog loaded from offline fallback catalog");
+                FilterCatalog();
+                StatusMessage = $"Catalog loaded — {_allPackages.Count} verified packages available";
+            }
         }
         catch (Exception ex)
         {

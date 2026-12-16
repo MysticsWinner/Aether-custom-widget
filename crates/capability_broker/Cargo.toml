@@ -6,13 +6,11 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
-ipc_protocol = { path = "../ipc_protocol" }
 thiserror.workspace = true
 tracing.workspace = true
 anyhow.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["sync", "time", "fs"] }
 uuid = { version = "1.8", features = ["v4", "serde"] }
 
 [dev-dependencies]

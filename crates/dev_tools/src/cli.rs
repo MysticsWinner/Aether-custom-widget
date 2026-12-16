@@ -13,6 +13,8 @@ pub enum CliCommand {
     SetDevMode { enabled: bool, aggressive_gc: bool, interval_secs: u64 },
     GcStats,
     WidgetCreate { name: String, template: Option<String> },
+    WidgetLint { dir_path: String },
+    ValidateManifest { manifest_path: String },
 }
 
 /// Interactive CLI helper formatting commands into IPC protocol JSON and parsing CLI arguments.
@@ -51,6 +53,12 @@ impl AetherCli {
                 name: (*name).to_string(),
                 template: Some((*tpl).to_string()),
             }),
+            ["widget", "lint", path] => Some(CliCommand::WidgetLint {
+                dir_path: (*path).to_string(),
+            }),
+            ["widget", "validate", path] => Some(CliCommand::ValidateManifest {
+                manifest_path: (*path).to_string(),
+            }),
             _ => None,
         }
     }
@@ -88,6 +96,13 @@ impl AetherCli {
                     }
                 })
                 .to_string()
+            }
+            CliCommand::WidgetLint { dir_path } => {
+                serde_json::json!({ "LintWidgetDirectory": { "dir_path": dir_path } }).to_string()
+            }
+            CliCommand::ValidateManifest { manifest_path } => {
+                serde_json::json!({ "ValidateWidgetManifest": { "manifest_path": manifest_path } })
+                    .to_string()
             }
         }
     }

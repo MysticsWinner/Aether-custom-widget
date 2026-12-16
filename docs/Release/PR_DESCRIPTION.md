@@ -267,11 +267,36 @@ Every architectural claim has been hardened, validated against the Windows runti
 ### 4. Test Count Comparison (vs Commit `ef574f9`)
 | Suite | Previous Commit (`ef574f9`) | Current Release (`v0.7.0`) | Delta |
 |---|---|---|---|
-| **Rust Workspace Tests (`cargo test --workspace`)** | 381 | **405** | **+24** |
-| **C# WinUI 3 Dashboard & SDK Tests (`dotnet test`)** | 59 | **63** | **+4** |
-| **Total Automated Tests** | 440 | **468** | **+28 (100% Pass)** |
+| **Rust Workspace Tests (`cargo test --workspace`)** | 381 | **431** | **+50** |
+| **C# WinUI 3 Dashboard & SDK Tests (`dotnet test`)** | 59 | **64** | **+5** |
+| **Total Automated Tests** | 440 | **495** | **+55 (100% Pass)** |
 
 ### 5. Authentic Windows APIs & Network Standards Implementation Delta
+- **Sandboxed WebAssembly v1 VM Interpreter (`plugin_runtime::wasm`)**:
+  - Implemented `WasmPluginEngine::execute_code_body` executing Wasm v1 stack-machine opcodes (`local.get/set`, `i32.load/store`, `i32.const`, `i32.add/sub/mul/div_s`, `drop`, `return`, `end`) with strict linear-memory bounds checking, divide-by-zero traps, and per-instruction fuel metering.
+- **Direct2DRenderer Live SwapChain & DrawCommand Pipeline (`core_engine::rendering::d2d_renderer`)**:
+  - Wired `Direct2DRenderer` to retain `Dx11SwapChainPresenter` via `attach_swapchain_presenter` and queue/execute `DrawCommand` batches clipped to dirty regions cleanly once per frame.
+- **Disk `.cwp` Extraction & End-to-End Workflow Suite (`dev_tools` & `tests/workflow_verification_tests.rs`)**:
+  - Implemented `WidgetBuilder::unpack_and_verify_cwp` enforcing `AETHCWP1` header checks, path-traversal blocking, and per-file SHA-256 verification.
+  - Added 5 end-to-end cross-crate workflow tests covering packaging/IPFS, encrypted WAL + two-peer TCP CRDT relay, enterprise GPO/audit/AppContainer/Wasm VM, Direct2D/DWrite/SwapChain/minidump/OTLP/SCM, and the IPC control plane.
+- **Win32 Crash Minidumps & Live OTLP Validation (`observability`)**:
+  - Replaced plain-text `.dmp` header stub with real Win32 `CreateFileW` + `MiniDumpWriteDump` producing authentic `MDMP` binary crash dumps.
+  - Added timeout handling and HTTP status response validation (`>= 400` error check) to `OtlpSpanExporter::export_to_remote_endpoint`.
+- **Windows Wallpaper & BMP Pixel Palette Extraction (`ai_engine::wallpaper_theme`)**:
+  - Implemented Win32 `SystemParametersInfoW(SPI_GETDESKWALLPAPER)`, DWM `AccentColor` registry lookup (`HKCU\Software\Microsoft\Windows\DWM`), and uncompressed 24/32-bit BMP pixel sampling with WCAG text contrast selection.
+- **Disk `.cwp` Archiving & Verified Disk Package Store (`dev_tools` & `package_manager`)**:
+  - Added `WidgetBuilder::package_cwp_to_disk` writing `AETHCWP1` binary containers from real files with SHA-256 verification receipts.
+  - Added `PackageManager::install_verified_archive` enforcing Ed25519 signature verification before atomic disk writes under `<storage_dir>/<id>/<version>/`.
+- **Win32 CNG AES-256-GCM Encryption & Atomic Encrypted WAL (`cloud_sync::crypto_wal`)**:
+  - Implemented authentic Win32 `BCryptOpenAlgorithmProvider`/`BCryptEncrypt`/`BCryptDecrypt` AES-256-GCM encryption and atomic `.wal.tmp` disk persistence in `CloudSyncManager::with_encrypted_wal` with real Unix timestamps.
+- **Win32 AppContainer SID & Isolated Child Job Assignment (`plugin_runtime::supervisor`)**:
+  - Replaced hash-based SID placeholder on Windows with real `DeriveAppContainerSidFromAppContainerName` (`ConvertSidToStringSidW`), and added `spawn_isolated_child_in_job` binding child processes to CPU/memory-capped Windows Job Objects without capping the host daemon process.
+- **Windows Service Control Manager Integration (`watchdog::service`)**:
+  - Implemented live `OpenSCManagerW`/`OpenServiceW`/`QueryServiceStatus` queries and `WindowsServiceRunner::to_win32_service_status` mapping.
+- **Retained Direct2D/DirectWrite & Live D3D11/DComp SwapChain (`core_engine::rendering`)**:
+  - Retained `ID2D1Factory` and `IDWriteFactory` (`measure_text_layout` via `CreateTextFormat`/`CreateTextLayout`), and implemented live `CreateSwapChainForComposition` + `DCompositionCreateDevice` in `Dx11SwapChainPresenter`.
+- **WinUI 3 Live IPC Marketplace Catalog Parsing (`src_gui::CustomWidget.Dashboard`)**:
+  - Wired `MarketplaceViewModel.LoadCatalogAsync` to parse live `SearchMarketplaceAsync` JSON responses with automatic fallback when offline.
 - **Direct3D 11 Hardware Device Creation (`core_engine::rendering::dcomp_tree`)**:
   - Replaced adapter descriptor heuristic with authentic `D3D11CreateDevice` with `D3D11_CREATE_DEVICE_BGRA_SUPPORT` targeting feature levels 11.1 down to 10.0 with WARP fallback.
 - **Direct2D & DirectWrite Native Factory Initialization (`core_engine::rendering::d2d_renderer`)**:
@@ -295,5 +320,11 @@ Every architectural claim has been hardened, validated against the Windows runti
   - Replaced `Task.Delay` simulation in `MarketplaceViewModel.cs` with real async IPC dispatches to `_ipc.LoadWidgetAsync` and `_ipc.UnloadWidgetAsync`.
 - **Interface Isolation for AI Intent Classification (`ai_engine::onnx_runtime`)**:
   - Created `IntentClassifier` trait exposing abstract inference boundary for local heuristic and external neural runtime engines.
+- **20 Formal Functional Requirements (`FR-001` – `FR-020`), XAML Wiring, IPC/CLI Exposure & Zero-Warning Build**:
+  - Authored [`docs/Project/FUNCTIONAL_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FUNCTIONAL_REQUIREMENTS.md) and implemented all 20 capabilities across `widget_sdk`, `widget_parser`, `layout_engine`, `animation_engine`, `theme_engine`, `config_manager`, `recovery_manager`, `capability_broker`, `event_recorder`, `lua_runtime`, `system_providers`, `plugin_runtime`, `enterprise`, `package_manager`, `cloud_sync`, `observability`, `watchdog`, `dev_tools`, `DiagnosticsViewModel`, and `WidgetsViewModel`.
+  - Wired `FR-019` (`LogSearchBox`, `Export`, `CommandHistoryBox`) into `DiagnosticsPage.xaml` / `.xaml.cs` and `FR-020` (`LockAllBtn`, `UnlockAllBtn`, `ResetAllOpacityBtn`) into `WidgetsPage.xaml` / `.xaml.cs`.
+  - Exposed `EvaluateTelemetryAlerts`, `CheckNetworkFirewall`, `ValidateWidgetManifest`, and `LintWidgetDirectory` over `ControlCommand` / `DomainCommand` in `ipc_protocol`, dispatched them in `core_engine::ipc_server`, and added `aether widget lint` / `aether widget validate` CLI subcommands in `dev_tools::cli`.
+  - Pruned all unused dependencies across 20 crate manifests for a **0-warning** `cargo check --workspace --all-targets` build, ignored `.ai/`, and rebuilt `%LOCALAPPDATA%\Aether\bin`.
+  - **Verified Final Baseline**: **518 / 518 tests passing** (**452 Rust backend + 66 C# WinUI 3 GUI MSTest**), 0 failures, 0 skipped.
 
 

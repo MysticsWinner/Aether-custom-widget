@@ -21,6 +21,7 @@ public partial class DiagnosticsViewModel : ObservableObject
     [ObservableProperty] private string _responseText = "";
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _selectedLogLevel = "All";
+    [ObservableProperty] private string _searchFilter = "";
     [ObservableProperty] private int _warnCount;
     [ObservableProperty] private int _errorCount;
     [ObservableProperty] private string _errorBadgeText = "";
@@ -32,6 +33,16 @@ public partial class DiagnosticsViewModel : ObservableObject
     /// All log entries (unfiltered). Bound to the log viewer ListView.
     /// </summary>
     public ObservableCollection<LogEntry> AllEntries => _logCollector.Logs;
+
+    /// <summary>
+    /// Filtered log entries matching <see cref="SelectedLogLevel"/> and <see cref="SearchFilter"/>.
+    /// </summary>
+    public ObservableCollection<LogEntry> FilteredEntries { get; } = new();
+
+    /// <summary>
+    /// Chronological history of IPC commands sent from the diagnostics console.
+    /// </summary>
+    public ObservableCollection<string> CommandHistory { get; } = new();
 
     /// <summary>
     /// Available log level filter options.
@@ -54,9 +65,13 @@ public partial class DiagnosticsViewModel : ObservableObject
         }
 
         _logCollector.OnNewLog += OnNewLogEntry;
+        ApplyLogFilter();
         DashboardLogger.Debug(LogSource, $"DiagnosticsViewModel initialized (DevMode={IsDevelopmentMode}, AggressiveGC={IsAggressiveGc})");
     }
 
+    partial void OnSelectedLogLevelChanged(string value) => ApplyLogFilter();
+
+    partial void OnSearchFilterChanged(string value) => ApplyLogFilter();
 
     private void OnNewLogEntry(LogEntry entry)
     {
@@ -65,6 +80,33 @@ public partial class DiagnosticsViewModel : ObservableObject
         ErrorBadgeText = (WarnCount + ErrorCount) > 0
             ? $"{WarnCount + ErrorCount}"
             : "";
+        ApplyLogFilter();
+    }
+
+    /// <summary>
+    /// Recomputes <see cref="FilteredEntries"/> using <see cref="SelectedLogLevel"/> and <see cref="SearchFilter"/>.
+    /// </summary>
+    [RelayCommand]
+    public void ApplyLogFilter()
+    {
+        FilteredEntries.Clear();
+        bool filterLevel = !string.IsNullOrWhiteSpace(SelectedLogLevel)
+            && !SelectedLogLevel.Equals("All", StringComparison.OrdinalIgnoreCase);
+        bool filterText = !string.IsNullOrWhiteSpace(SearchFilter);
+
+        foreach (var entry in AllEntries)
+        {
+            if (filterLevel && !entry.Level.Equals(SelectedLogLevel, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (filterText
+                && !entry.Message.Contains(SearchFilter, StringComparison.OrdinalIgnoreCase)
+                && !entry.Target.Contains(SearchFilter, StringComparison.OrdinalIgnoreCase)
+                && !entry.Level.Contains(SearchFilter, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            FilteredEntries.Add(entry);
+        }
     }
 
     /// <summary>
@@ -74,6 +116,12 @@ public partial class DiagnosticsViewModel : ObservableObject
     private async Task SendCommandAsync()
     {
         if (string.IsNullOrWhiteSpace(CommandText)) return;
+
+        string trimmed = CommandText.Trim();
+        if (CommandHistory.Count == 0 || CommandHistory[^1] != trimmed)
+        {
+            CommandHistory.Add(trimmed);
+        }
 
         IsBusy = true;
         ResponseText = "Sending...";
@@ -116,6 +164,7 @@ public partial class DiagnosticsViewModel : ObservableObject
         WarnCount = 0;
         ErrorCount = 0;
         ErrorBadgeText = "";
+        ApplyLogFilter();
         DashboardLogger.Info(LogSource, "Logs cleared from diagnostics view");
     }
 
@@ -195,6 +244,15 @@ public partial class DiagnosticsViewModel : ObservableObject
     {
         return string.Join(Environment.NewLine,
             AllEntries.Select(e => $"[{e.Timestamp:yyyy-MM-dd HH:mm:ss.fff}] [{e.Level}] {e.Target}: {e.Message}"));
+    }
+
+    /// <summary>
+    /// Exports currently filtered log entries (see <see cref="FilteredEntries"/>) as formatted text lines.
+    /// </summary>
+    public string ExportLogsToText()
+    {
+        return string.Join(Environment.NewLine,
+            FilteredEntries.Select(e => $"[{e.Timestamp:yyyy-MM-dd HH:mm:ss.fff}] [{e.Level}] {e.Target}: {e.Message}"));
     }
 }
 

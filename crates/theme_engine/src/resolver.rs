@@ -28,6 +28,11 @@ impl DynamicThemeStore {
             schema: Arc::new(RwLock::new(initial_schema)),
         }
     }
+
+    /// Returns a cloned snapshot of the active `ThemeSchema`.
+    pub fn snapshot_schema(&self) -> ThemeSchema {
+        self.schema.read().unwrap().clone()
+    }
 }
 
 impl Default for DynamicThemeStore {
