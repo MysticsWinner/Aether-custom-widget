@@ -303,7 +303,7 @@ public partial class WidgetsViewModel : ObservableObject
     [RelayCommand]
     private async Task ToggleWidgetLockAsync(string? widgetId)
     {
-        string target = string.IsNullOrWhiteSpace(widgetId) ? "perf_monitor_widget" : widgetId;
+        string target = string.IsNullOrWhiteSpace(widgetId) ? "aether.plugin.system_pulse" : widgetId;
         StatusMessage = $"Toggling lock for '{target}'...";
         DashboardLogger.Debug(LogSource, $"Toggling lock: {target}");
         try
@@ -405,7 +405,7 @@ public partial class WidgetsViewModel : ObservableObject
     [RelayCommand]
     private async Task ResetWidgetPositionAsync(string? widgetId)
     {
-        string target = string.IsNullOrWhiteSpace(widgetId) ? "perf_monitor_widget" : widgetId;
+        string target = string.IsNullOrWhiteSpace(widgetId) ? "aether.plugin.system_pulse" : widgetId;
         StatusMessage = $"Resetting position for '{target}'...";
         DashboardLogger.Debug(LogSource, $"ResetWidgetPosition: {target}");
         try

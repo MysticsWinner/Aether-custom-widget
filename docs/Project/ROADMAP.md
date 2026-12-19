@@ -39,7 +39,8 @@ gantt
 - [x] **Named Pipe IPC Server**: Multi-client JSON protocol supporting ping, metrics, widget loading, and subsystem diagnostics.
 - [x] **WinUI 3 Dashboard Shell**: Complete C# application shell with Mica backdrops, live gauge visualizers, process management, and diagnostic logging.
 - [x] **Ratatui Terminal Dashboard**: TUI client polling IPC pipe with animated gauges.
-- [x] **Comprehensive Test Suite**: Maintain 100% test pass rate across all workspace crates (**518/518 tests passing: 452 Rust + 66 C#**), with **0 compiler warnings**.
+- [x] **Comprehensive Test Suite**: Maintain 100% test pass rate across all workspace crates (**504/504 tests passing: 437 Rust + 67 C#**), with **0 compiler warnings**.
+- [x] **3-Plugin Reset & Universal Availability**: Replaced all 9 legacy widget crates and hardcoded named theme presets with 3 universal plugins (`aether.plugin.system_pulse`, `aether.plugin.focus_clock`, `aether.plugin.quick_notes`) and neutral `theme.default` across filesystem discovery, static linter, marketplace catalog, IPC, desktop profiles, and WinUI 3 GUI.
 - [x] **20 Formal Functional Requirements (`FR-001` – `FR-020`) + IPC/CLI/XAML Wiring**: Drafted and verified end-to-end across all core Rust crates, IPC/CLI commands, and WinUI 3 GUI XAML controls/ViewModels ([`FUNCTIONAL_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FUNCTIONAL_REQUIREMENTS.md)).
 
 ---

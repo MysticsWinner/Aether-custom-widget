@@ -23,6 +23,13 @@ public sealed class NamedPipeClient
     private const string PipeName = "CustomWidgetEngineControlPipe";
     public const int DefaultConnectTimeoutMs = 500;
     private const int ChunkBufferSize = 8192;
+    public const int MaxResponseBytes = 2 * 1024 * 1024;
+
+    /// <summary>
+    /// Ensures outgoing JSON commands are newline-terminated for unambiguous IPC framing.
+    /// </summary>
+    public static string FrameCommand(string commandJson)
+        => commandJson.EndsWith('\n') ? commandJson : commandJson + "\n";
 
     /// <summary>
     /// Sends a JSON command to the Aether core engine and returns the full JSON response string.
@@ -60,25 +67,29 @@ public sealed class NamedPipeClient
                     await pipeStream.ConnectAsync(timeoutMs, linkedCts.Token).ConfigureAwait(false);
                     DashboardLogger.Trace(LogSource, "Pipe connected");
 
-                    // Write command
-                    byte[] commandBytes = Encoding.UTF8.GetBytes(commandJson);
+                    // Write newline-framed command
+                    byte[] commandBytes = Encoding.UTF8.GetBytes(FrameCommand(commandJson));
                     await pipeStream.WriteAsync(commandBytes, linkedCts.Token).ConfigureAwait(false);
                     await pipeStream.FlushAsync(linkedCts.Token).ConfigureAwait(false);
 
-                    // Read response — loop until pipe closes or no more data (supporting arbitrarily large chunked JSON payloads)
+                    // Read response — loop until terminating newline '\n' or EOF (supports arbitrarily large multi-chunk JSON payloads)
                     using var ms = new MemoryStream();
                     byte[] buffer = new byte[ChunkBufferSize];
 
                     int bytesRead;
                     while ((bytesRead = await pipeStream.ReadAsync(buffer, linkedCts.Token).ConfigureAwait(false)) > 0)
                     {
-                        ms.Write(buffer, 0, bytesRead);
-                        // The IPC protocol uses newline-delimited JSON or single-packet responses.
-                        // Break as soon as a terminating newline is read or buffer is not completely filled.
-                        if (buffer[bytesRead - 1] == (byte)'\n' || bytesRead < ChunkBufferSize)
+                        if (ms.Length + bytesRead > MaxResponseBytes)
                         {
+                            return BuildErrorJson($"IPC response exceeded maximum size ({MaxResponseBytes} bytes).");
+                        }
+                        int nlIndex = Array.IndexOf(buffer, (byte)'\n', 0, bytesRead);
+                        if (nlIndex >= 0)
+                        {
+                            ms.Write(buffer, 0, nlIndex);
                             break;
                         }
+                        ms.Write(buffer, 0, bytesRead);
                     }
 
                     string response = Encoding.UTF8.GetString(ms.ToArray()).Trim();

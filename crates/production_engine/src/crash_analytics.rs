@@ -116,8 +116,8 @@ mod tests {
         let temp_dir = std::env::temp_dir().join("aether_test_crashes_1");
         let analytics = CrashAnalytics::with_output_dir(&temp_dir);
 
-        let dump_path_str = analytics.capture_minidump("weather-widget", -1073741819);
-        assert!(dump_path_str.contains("weather-widget"));
+        let dump_path_str = analytics.capture_minidump("system-pulse", -1073741819);
+        assert!(dump_path_str.contains("system-pulse"));
 
         let dump_path = PathBuf::from(&dump_path_str);
         assert!(dump_path.exists(), "Minidump file must exist on disk");
@@ -125,7 +125,7 @@ mod tests {
         let content = std::fs::read_to_string(&dump_path).unwrap();
         assert!(content.contains("AETHER_MINIDUMP_V1"));
         assert!(content.contains("STATUS_ACCESS_VIOLATION"));
-        assert!(content.contains("weather-widget"));
+        assert!(content.contains("system-pulse"));
 
         let dumps = analytics.list_minidumps();
         assert!(!dumps.is_empty());

@@ -530,7 +530,7 @@ mod tests {
     fn test_wasm_plugin_engine_load_and_invoke() {
         let mut engine = WasmPluginEngine::new();
         let spec = WasmModuleSpec {
-            module_id: "audio_visualizer_wasm".to_string(),
+            module_id: "system_pulse_wasm".to_string(),
             version: "1.0.0".to_string(),
             max_memory_pages: 8,
             exported_functions: vec!["on_load".to_string(), "on_update".to_string()],
@@ -539,7 +539,7 @@ mod tests {
         assert!(engine.load_module(spec).is_ok());
         assert_eq!(engine.module_count(), 1);
 
-        let res = engine.invoke_function("audio_visualizer_wasm", "on_update").expect("Must execute");
+        let res = engine.invoke_function("system_pulse_wasm", "on_update").expect("Must execute");
         assert!(res.success);
         assert_eq!(res.function_name, "on_update");
         assert!(res.memory_used_bytes <= 8 * 64 * 1024);

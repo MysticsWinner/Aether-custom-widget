@@ -19,9 +19,17 @@ impl VoiceIntentParser {
             Some(UntrustedAiProposal::ReloadAll)
         } else if text.contains("ping") || text.contains("status") {
             Some(UntrustedAiProposal::GetStatus)
-        } else if text.contains("load weather") {
+        } else if text.contains("load system pulse") || text.contains("load pulse") {
             Some(UntrustedAiProposal::LoadWidget {
-                manifest_path: "packages/weather-widget/widget.toml".to_string(),
+                manifest_path: "crates/system_pulse_widget/widget.toml".to_string(),
+            })
+        } else if text.contains("load focus clock") || text.contains("load clock") {
+            Some(UntrustedAiProposal::LoadWidget {
+                manifest_path: "crates/focus_clock_widget/widget.toml".to_string(),
+            })
+        } else if text.contains("load quick notes") || text.contains("load notes") {
+            Some(UntrustedAiProposal::LoadWidget {
+                manifest_path: "crates/quick_notes_widget/widget.toml".to_string(),
             })
         } else {
             None
@@ -53,7 +61,7 @@ mod tests {
         let p2 = VoiceIntentParser::parse_intent("reload all desktop widgets").unwrap();
         assert_eq!(p2, UntrustedAiProposal::ReloadAll);
 
-        let p3 = VoiceIntentParser::parse_intent("load weather widget").unwrap();
+        let p3 = VoiceIntentParser::parse_intent("load system pulse widget").unwrap();
         assert!(matches!(p3, UntrustedAiProposal::LoadWidget { .. }));
     }
 
@@ -71,10 +79,10 @@ mod tests {
         assert_eq!(action2.command, ControlCommand::SetThemeMode { mode: "dark".to_string() });
 
         // Widget load requires confirmation
-        let fail = VoiceIntentParser::parse_and_authorize("load weather widget", &gate, false);
+        let fail = VoiceIntentParser::parse_and_authorize("load system pulse widget", &gate, false);
         assert!(matches!(fail, Err(AiSecurityError::HumanApprovalRequired { .. })));
 
-        let pass = VoiceIntentParser::parse_and_authorize("load weather widget", &gate, true).unwrap();
+        let pass = VoiceIntentParser::parse_and_authorize("load system pulse widget", &gate, true).unwrap();
         assert!(matches!(pass.command, ControlCommand::LoadWidget { .. }));
     }
 }

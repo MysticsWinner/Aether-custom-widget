@@ -22,42 +22,44 @@ Per project governance rules:
 
 ```
 Total Automated Tests: 466 / 466 Passing (100% Pass Rate)
-├── Rust Backend & Integration Suite: 403 Tests
-└── C# WinUI 3 GUI Dashboard & SDK Suite: 63 Tests
-Rust Test Execution Command: cargo test --workspace
+├── Rust Backend & Integration Suite: 461 Tests
+└── C# WinUI 3 GUI Dashboard & SDK Suite: 76 Tests
+Rust Test Execution Command: cargo test --workspace -- --test-threads=1
 C# GUI Test Execution Command: dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj
-Compilation Verification: cargo check --workspace && dotnet build src_gui/CustomWidget.Dashboard/CustomWidget.Dashboard.csproj
+Compilation Verification: cargo check --workspace --all-targets && dotnet build src_gui/CustomWidget.Dashboard/CustomWidget.Dashboard.csproj
 ```
 
 ```mermaid
-pie title Automated Test Distribution (431 Total Passing Tests)
-    "core_engine (94)" : 94
-    "CustomWidget.Dashboard.Tests (59)" : 59
-    "widget_sdk (32)" : 32
-    "tests/ integration harness (31)" : 31
-    "system_providers (22)" : 22
-    "ai_engine (20)" : 20
-    "production_engine (17)" : 17
-    "ipc_protocol (17)" : 17
-    "theme_engine (13)" : 13
-    "package_manager (11)" : 11
-    "config_manager (11)" : 11
-    "observability (9)" : 9
-    "plugin_runtime (9)" : 9
-    "dev_tools (7)" : 7
-    "capability_broker (7)" : 7
-    "recovery_manager (7)" : 7
-    "cloud_sync (6)" : 6
-    "perf_monitor_widget (6)" : 6
-    "lua_runtime (5)" : 5
-    "installer (5)" : 5
-    "watchdog (4)" : 4
-    "enterprise (4)" : 4
-    "layout_engine (4)" : 4
-    "animation_engine (4)" : 4
-    "showcase widgets (21)" : 21
-    "widget_parser (3)" : 3
-    "event_recorder (2)" : 2
+pie title Automated Test Distribution (537 Total Passing Tests)
+    "core_engine (106)" : 106
+    "CustomWidget.Dashboard.Tests (76)" : 76
+    "tests/ integration, workflow & regression harness (53)" : 53
+    "widget_sdk (36)" : 36
+    "system_providers (30)" : 30
+    "ai_engine (26)" : 26
+    "ipc_protocol (20)" : 20
+    "production_engine (19)" : 19
+    "plugin_runtime (16)" : 16
+    "package_manager (15)" : 15
+    "theme_engine (14)" : 14
+    "observability (14)" : 14
+    "cloud_sync (13)" : 13
+    "dev_tools (12)" : 12
+    "config_manager (12)" : 12
+    "recovery_manager (8)" : 8
+    "capability_broker (8)" : 8
+    "lua_runtime (8)" : 8
+    "watchdog (7)" : 7
+    "installer (7)" : 7
+    "enterprise (6)" : 6
+    "layout_engine (5)" : 5
+    "animation_engine (5)" : 5
+    "system_pulse_widget (4)" : 4
+    "focus_clock_widget (4)" : 4
+    "quick_notes_widget (4)" : 4
+    "widget_parser (4)" : 4
+    "event_recorder (3)" : 3
+    "dashboard_tui (2)" : 2
 ```
 
 

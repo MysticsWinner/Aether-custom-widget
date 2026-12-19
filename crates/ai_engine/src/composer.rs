@@ -54,15 +54,12 @@ impl AiDesktopComposer {
             };
         }
 
-        let is_cyberpunk = lower.contains("cyberpunk") || lower.contains("neon");
-        let is_minimal = lower.contains("minimal") || lower.contains("clean");
+        let is_compact = lower.contains("compact") || lower.contains("minimal") || lower.contains("clean");
 
-        let (theme_id, layout, material, cpu, mem) = if is_cyberpunk {
-            ("theme.cyberpunk.neon".to_string(), "grid_3x3".to_string(), "Glass".to_string(), 0.08, 18.0)
-        } else if is_minimal {
-            ("theme.minimal.dark".to_string(), "single_column".to_string(), "Solid".to_string(), 0.02, 8.0)
+        let (theme_id, layout, material, cpu, mem) = if is_compact {
+            ("theme.default".to_string(), "single_column".to_string(), "Solid".to_string(), 0.02, 8.0)
         } else {
-            ("theme.default.dark".to_string(), "flex_auto".to_string(), "Mica".to_string(), 0.05, 12.0)
+            ("theme.default".to_string(), "flex_auto".to_string(), "Mica".to_string(), 0.05, 12.0)
         };
 
         let proposal = UntrustedAiProposal::SynthesizeLayout {
@@ -95,8 +92,8 @@ mod tests {
 
     #[test]
     fn test_ai_desktop_composer_pipeline() {
-        let output = AiDesktopComposer::compose_desktop("Make my workstation look like a cyberpunk terminal");
-        assert_eq!(output.generated_theme_id, "theme.cyberpunk.neon");
+        let output = AiDesktopComposer::compose_desktop("Clean balanced workstation setup");
+        assert_eq!(output.generated_theme_id, "theme.default");
         assert!(output.passes_security_gate);
         assert!(output.requires_user_approval);
         assert!(output.rejection_reason.is_none());

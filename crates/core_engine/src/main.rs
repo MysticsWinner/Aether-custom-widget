@@ -24,7 +24,9 @@ async fn main() -> Result<()> {
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
                 .add_directive("core_engine=info".parse()?)
-                .add_directive("perf_monitor_widget=info".parse()?)
+                .add_directive("system_pulse_widget=info".parse()?)
+                .add_directive("focus_clock_widget=info".parse()?)
+                .add_directive("quick_notes_widget=info".parse()?)
                 .add_directive("dashboard_tui=info".parse()?),
         )
         .init();
@@ -132,7 +134,11 @@ async fn main() -> Result<()> {
     // NOTE: Created outside blocks so it can be shared with the IPC server.
     let desktop_window = Arc::new(core_engine::DesktopWidgetWindow::new());
     let initial_widgets = if desktop_window.is_visible() {
-        vec!["aether.builtin.perf_monitor".to_string()]
+        vec![
+            "aether.plugin.system_pulse".to_string(),
+            "aether.plugin.focus_clock".to_string(),
+            "aether.plugin.quick_notes".to_string(),
+        ]
     } else {
         vec![]
     };
@@ -147,7 +153,8 @@ async fn main() -> Result<()> {
             ipc_cache,
             ipc_desktop_window,
             widget_registry,
-        );
+        )
+        .with_theme_store(theme_store.clone());
 
         ipc_state.dev_mode.store(dev_mode, std::sync::atomic::Ordering::Relaxed);
         ipc_state.aggressive_gc.store(aggressive_gc, std::sync::atomic::Ordering::Relaxed);

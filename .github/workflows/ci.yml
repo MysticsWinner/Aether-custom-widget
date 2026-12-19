@@ -7,11 +7,16 @@ on:
     branches: [ main, develop ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate_workspace:
     name: Build & Audit Rust Core Workspace (${{ matrix.target }})
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         target: [x86_64-pc-windows-msvc, aarch64-pc-windows-msvc]
 
@@ -30,11 +35,11 @@ jobs:
         continue-on-error: true
 
       - name: Cargo Check Workspace
-        run: cargo check --workspace --target ${{ matrix.target }}
+        run: cargo check --workspace --all-targets --target ${{ matrix.target }}
 
       - name: Run Rust Unit & Integration Tests
         if: matrix.target == 'x86_64-pc-windows-msvc'
-        run: cargo test --workspace
+        run: cargo test --workspace -- --test-threads=1
 
       - name: Build Workspace Release Binaries
         run: cargo build --workspace --release --target ${{ matrix.target }}

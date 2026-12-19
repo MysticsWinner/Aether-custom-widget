@@ -53,7 +53,7 @@ impl Subsystem for CloudSyncSubsystem {
             height: 1080.0,
         });
         let theme = SyncEntity::Theme(ThemeEntity {
-            theme_id: "theme.default.dark".into(),
+            theme_id: "theme.default".into(),
             color_tokens: Default::default(),
             font_family: "Segoe UI".into(),
         });
@@ -63,7 +63,7 @@ impl Subsystem for CloudSyncSubsystem {
             value_json: "true".into(),
         });
         let plugin = SyncEntity::Plugin(PluginEntity {
-            plugin_id: "weather-widget".into(),
+            plugin_id: "system-pulse".into(),
             pinned_version: "1.0.0".into(),
             enabled: true,
         });
@@ -80,9 +80,9 @@ impl Subsystem for CloudSyncSubsystem {
         });
 
         self.sync_entity("layout.primary", layout);
-        self.sync_entity("theme.default.dark", theme);
+        self.sync_entity("theme.default", theme);
         self.sync_entity("setting.telemetry", settings);
-        self.sync_entity("plugin.weather", plugin);
+        self.sync_entity("plugin.system_pulse", plugin);
         self.sync_entity("device.pc", device);
         self.sync_entity("account.user", account);
 

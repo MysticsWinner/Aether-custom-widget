@@ -103,30 +103,30 @@ mod tests {
         let pm = Arc::new(RwLock::new(PackageManager::new()));
         let coordinator = RollbackCoordinator::new(pm.clone());
 
-        // Install weather-widget v1.2.0
+        // Install system-pulse v1.0.0
         {
             let mut pm_lock = pm.write().await;
-            let _ = pm_lock.install("weather-widget").unwrap();
-            assert_eq!(pm_lock.get_installed("weather-widget").unwrap().version, "1.2.0");
+            let _ = pm_lock.install("system-pulse").unwrap();
+            assert_eq!(pm_lock.get_installed("system-pulse").unwrap().version, "1.0.0");
 
-            // Upgrade to v1.3.0
-            pm_lock.register_package(WidgetPackage::new("weather-widget", "Live Weather Overlay", "1.3.0", "Community"));
-            let _ = pm_lock.install("weather-widget").unwrap();
-            assert_eq!(pm_lock.get_installed("weather-widget").unwrap().version, "1.3.0");
+            // Upgrade to v1.1.0
+            pm_lock.register_package(WidgetPackage::new("system-pulse", "System Pulse Telemetry", "1.1.0", "Aether Platform"));
+            let _ = pm_lock.install("system-pulse").unwrap();
+            assert_eq!(pm_lock.get_installed("system-pulse").unwrap().version, "1.1.0");
         }
 
-        // Record backup of v1.2.0 in coordinator
-        coordinator.record_backup("weather-widget", "1.2.0").await;
-        let backups = coordinator.list_backups("weather-widget").await;
+        // Record backup of v1.0.0 in coordinator
+        coordinator.record_backup("system-pulse", "1.0.0").await;
+        let backups = coordinator.list_backups("system-pulse").await;
         assert_eq!(backups.len(), 1);
 
-        // Rollback should revert package back to v1.2.0 in PackageManager
-        let rolled_back = coordinator.rollback_widget("weather-widget").await.unwrap();
+        // Rollback should revert package back to v1.0.0 in PackageManager
+        let rolled_back = coordinator.rollback_widget("system-pulse").await.unwrap();
         assert!(rolled_back);
 
         {
             let pm_lock = pm.read().await;
-            assert_eq!(pm_lock.get_installed("weather-widget").unwrap().version, "1.2.0");
+            assert_eq!(pm_lock.get_installed("system-pulse").unwrap().version, "1.0.0");
         }
 
         // Non-installed widget rollback returns false

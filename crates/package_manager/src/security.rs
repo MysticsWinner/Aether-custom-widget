@@ -105,11 +105,11 @@ mod tests {
     #[test]
     fn test_ed25519_real_sign_and_verify() {
         let (sk_bytes, pk_bytes) = Ed25519Verifier::generate_keypair();
-        let payload = b"weather-widget-v1.0.0-payload-content";
+        let payload = b"system-pulse-v1.0.0-payload-content";
 
         let sig = Ed25519Verifier::sign_payload(payload, &sk_bytes);
         assert!(Ed25519Verifier::verify_package(
-            "weather-widget",
+            "system-pulse",
             payload,
             &sig,
             &pk_bytes

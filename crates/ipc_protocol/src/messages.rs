@@ -1314,7 +1314,7 @@ mod tests {
     #[test]
     fn test_widget_position_and_lock_serialization() {
         let pos_cmd = ControlCommand::SetWidgetPosition {
-            widget_id: "perf_monitor_widget".to_string(),
+            widget_id: "aether.plugin.system_pulse".to_string(),
             x: 450,
             y: 220,
         };
@@ -1323,7 +1323,7 @@ mod tests {
         assert_eq!(decoded, pos_cmd);
 
         let lock_cmd = ControlCommand::SetWidgetLock {
-            widget_id: "perf_monitor_widget".to_string(),
+            widget_id: "aether.plugin.system_pulse".to_string(),
             locked: true,
         };
         let json2 = serde_json::to_string(&lock_cmd).unwrap();
@@ -1331,7 +1331,7 @@ mod tests {
         assert_eq!(decoded2, lock_cmd);
 
         let toggle_cmd = ControlCommand::ToggleWidgetLock {
-            widget_id: "perf_monitor_widget".to_string(),
+            widget_id: "aether.plugin.system_pulse".to_string(),
         };
         let json3 = serde_json::to_string(&toggle_cmd).unwrap();
         let decoded3: ControlCommand = serde_json::from_str(&json3).unwrap();
@@ -1348,7 +1348,7 @@ mod tests {
         assert_eq!(decoded, cmd);
 
         let synth_cmd = ControlCommand::SynthesizeDesktop {
-            prompt: "cyberpunk workstation".to_string(),
+            prompt: "balanced workstation".to_string(),
         };
         let json_synth = serde_json::to_string(&synth_cmd).unwrap();
         let decoded_synth: ControlCommand = serde_json::from_str(&json_synth).unwrap();
@@ -1448,7 +1448,7 @@ mod tests {
             ControlCommand::Ping,
             ControlCommand::SetAdaptiveTickMode { enabled: true },
             ControlCommand::LoadWidget {
-                manifest_path: "crates/perf_monitor_widget/widget.toml".to_string(),
+                manifest_path: "crates/system_pulse_widget/widget.toml".to_string(),
             },
             ControlCommand::SetThemeMode {
                 mode: "dark".to_string(),
@@ -1497,15 +1497,15 @@ mod tests {
                 mem_crit_mb: 15000.0,
             },
             ControlCommand::CheckNetworkFirewall {
-                widget_id: "weather_w".to_string(),
+                widget_id: "aether.plugin.system_pulse".to_string(),
                 domain: "api.open-meteo.com".to_string(),
                 max_requests_per_min: 30,
             },
             ControlCommand::ValidateWidgetManifest {
-                manifest_path: "crates/perf_monitor_widget/widget.toml".to_string(),
+                manifest_path: "crates/system_pulse_widget/widget.toml".to_string(),
             },
             ControlCommand::LintWidgetDirectory {
-                dir_path: "crates/perf_monitor_widget".to_string(),
+                dir_path: "crates/system_pulse_widget".to_string(),
             },
         ];
 

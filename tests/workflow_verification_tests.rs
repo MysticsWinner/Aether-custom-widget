@@ -162,7 +162,7 @@ fn test_workflow_03_enterprise_policy_audit_appcontainer_and_wasm_vm() {
     pol.blocked_widgets.insert("untrusted_miner".to_string());
     policy_engine.update_policy(pol).unwrap();
     assert!(!policy_engine.is_widget_allowed("untrusted_miner"));
-    assert!(policy_engine.is_widget_allowed("perf_monitor_widget"));
+    assert!(policy_engine.is_widget_allowed("aether.plugin.system_pulse"));
 
     // 2. Append-only SHA-256 hash-chained AuditLogger
     let mut logger = AuditLogger::new(root.join("audit.log"));
@@ -282,13 +282,21 @@ async fn test_workflow_04_rendering_d2d_dwrite_dcomp_minidump_otlp_and_scm() {
 fn test_workflow_05_ipc_control_plane_end_to_end_dispatch() {
     let cache = SharedTelemetryCache::new();
     let win = Arc::new(DesktopWidgetWindow::new());
-    let state = IpcSharedState::new(cache, win, vec!["perf_monitor_widget".to_string()]);
+    let state = IpcSharedState::new(
+        cache,
+        win,
+        vec![
+            "aether.plugin.system_pulse".to_string(),
+            "aether.plugin.focus_clock".to_string(),
+            "aether.plugin.quick_notes".to_string(),
+        ],
+    );
 
     let commands = [
         r#""Ping""#,
         r#""GetStatus""#,
         r#""ListWidgets""#,
-        r#"{"SearchMarketplace":{"query":"gpu"}}"#,
+        r#"{"SearchMarketplace":{"query":"pulse"}}"#,
         r#"{"GenerateWallpaperTheme":{"wallpaper_path":null}}"#,
         r#"{"CreateSnapshot":{"name":"wf05_snapshot"}}"#,
         r#""GetEnterprisePolicy""#,
@@ -308,4 +316,131 @@ fn test_workflow_05_ipc_control_plane_end_to_end_dispatch() {
             "Unexpected IPC response for {cmd}: {resp}"
         );
     }
+}
+
+#[test]
+fn test_all_three_new_plugins_available_everywhere() {
+    use dev_tools::{WidgetBuilder, WidgetDiscoveryScanner};
+    use focus_clock_widget::FocusClockWidget;
+    use package_manager::{MarketplaceCatalog, PackageManager};
+    use quick_notes_widget::QuickNotesWidget;
+    use system_pulse_widget::SystemPulseWidget;
+    use widget_parser::WidgetManifest;
+    use widget_sdk::{RenderCanvas, TickContext, WidgetLifecycle, WidgetState};
+
+    let workspace_crates = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("crates");
+    let expected_ids = [
+        "aether.plugin.system_pulse",
+        "aether.plugin.focus_clock",
+        "aether.plugin.quick_notes",
+    ];
+    let loaded_vec: Vec<String> = expected_ids.iter().map(|s| s.to_string()).collect();
+
+    // 1. Filesystem Discovery must find ONLY the 3 new plugins and zero legacy widgets
+    let discovered =
+        WidgetDiscoveryScanner::scan_directories(&[workspace_crates.clone()], &loaded_vec);
+    assert_eq!(discovered.len(), 3, "Expected exactly 3 plugins discovered");
+    for id in &expected_ids {
+        assert!(
+            discovered.iter().any(|w| w.id == *id && w.is_loaded),
+            "Plugin {id} missing from discovery"
+        );
+    }
+
+    // 2. Strict manifest validation + security linter pass for all 3 directories
+    let dirs = [
+        workspace_crates.join("system_pulse_widget"),
+        workspace_crates.join("focus_clock_widget"),
+        workspace_crates.join("quick_notes_widget"),
+    ];
+    for d in &dirs {
+        let manifest_path = d.join("widget.toml");
+        let raw = std::fs::read_to_string(&manifest_path).unwrap();
+        let manifest = WidgetManifest::parse_toml(&raw).unwrap();
+        manifest.validate().expect("Manifest should satisfy strict validation");
+        let lint = WidgetBuilder::lint_widget_directory(d);
+        assert!(lint.passed(), "Lint errors in {:?}: {:?}", d, lint.errors);
+    }
+
+    // 3. Marketplace catalog and package manager expose all 3 plugins
+    let mkt = MarketplaceCatalog::new();
+    let mkt_all = mkt.search("");
+    assert_eq!(mkt_all.len(), 3);
+    let mut pm = PackageManager::new();
+    for slug in ["system-pulse", "focus-clock", "quick-notes"] {
+        assert!(mkt_all.iter().any(|p| p.id == slug), "Marketplace missing {slug}");
+        assert!(pm.install(slug).is_ok(), "PackageManager failed to install {slug}");
+    }
+
+    // 4. IPC Control Plane exposes all 3 plugins (GetStatus, ListWidgets, DiscoverWidgets, SearchMarketplace, ValidateWidgetManifest, LintWidgetDirectory, Unload/Load)
+    let cache = SharedTelemetryCache::new();
+    let win = Arc::new(DesktopWidgetWindow::new());
+    let state = IpcSharedState::new(cache.clone(), win, loaded_vec);
+
+    let status_resp = dispatch_command("\"GetStatus\"", &state);
+    let list_resp = dispatch_command("\"ListWidgets\"", &state);
+    let disc_resp = dispatch_command(
+        &serde_json::json!({
+            "DiscoverWidgets": { "search_paths": [workspace_crates.to_string_lossy()] }
+        })
+        .to_string(),
+        &state,
+    );
+    let mkt_resp = dispatch_command(r#"{"SearchMarketplace":{"query":"","category":"all"}}"#, &state);
+
+    for id in &expected_ids {
+        assert!(status_resp.contains(id), "GetStatus missing {id}");
+        assert!(list_resp.contains(id), "ListWidgets missing {id}");
+        assert!(disc_resp.contains(id), "DiscoverWidgets missing {id}");
+    }
+    for slug in ["system-pulse", "focus-clock", "quick-notes"] {
+        assert!(mkt_resp.contains(slug), "SearchMarketplace missing {slug}");
+    }
+
+    for d in &dirs {
+        let val_cmd = serde_json::json!({
+            "ValidateWidgetManifest": { "manifest_path": d.join("widget.toml").to_string_lossy() }
+        })
+        .to_string();
+        assert!(dispatch_command(&val_cmd, &state).contains("\"valid\":true"));
+        let lint_cmd = serde_json::json!({
+            "LintWidgetDirectory": { "dir_path": d.to_string_lossy() }
+        })
+        .to_string();
+        assert!(dispatch_command(&lint_cmd, &state).contains("\"passed\":true"));
+    }
+
+    assert!(dispatch_command(r#"{"UnloadWidget":{"widget_id":"aether.plugin.quick_notes"}}"#, &state).contains("\"remaining_active\":2"));
+    let reload_cmd = serde_json::json!({
+        "LoadWidget": { "manifest_path": workspace_crates.join("quick_notes_widget").join("widget.toml").to_string_lossy() }
+    })
+    .to_string();
+    assert!(dispatch_command(&reload_cmd, &state).contains("aether.plugin.quick_notes"));
+
+    // 5. All 3 WidgetLifecycle implementations run cleanly and produce draw commands
+    let ctx = TickContext {
+        timestamp_ms: 1000,
+        delta_time_ms: 16.0,
+        frame_index: 1,
+    };
+    let mut pulse = SystemPulseWidget::new(cache);
+    let mut clock = FocusClockWidget::new();
+    let mut notes = QuickNotesWidget::new();
+
+    for w in [&mut pulse as &mut dyn WidgetLifecycle, &mut clock, &mut notes] {
+        w.on_load().unwrap();
+        w.on_mount().unwrap();
+        w.on_update(&ctx).unwrap();
+        assert_eq!(w.state(), WidgetState::Mounted);
+        w.on_unmount().unwrap();
+        w.on_unload().unwrap();
+        assert_eq!(w.state(), WidgetState::Unloaded);
+    }
+
+    assert!(!pulse.render_snapshot(&Default::default(), 1).commands().is_empty());
+    assert!(!clock.render_canvas().commands().is_empty());
+    assert!(!notes.render_canvas().commands().is_empty());
 }

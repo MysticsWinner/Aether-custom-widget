@@ -19,8 +19,8 @@
 
 ### 2.1 Workspace Compilation Check
 ```powershell
-# Fast compilation check across all 33 member crates:
-cargo check --workspace
+# Fast compilation check across all 27 member crates + tests:
+cargo check --workspace --all-targets
 
 # Run clippy strict linter:
 cargo clippy --workspace -- -D warnings

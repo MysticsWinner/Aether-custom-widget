@@ -129,8 +129,8 @@ fn test_ipc_dispatch_get_status_returns_json() { ... }
 - **Target OS**: Windows 11, x86_64 & ARM64
 - **Phase**: 16 (Production Release Candidate — Diagnostics & Integration)
 - **Root**: `d:\Code\Aether-custom-widget\`
-- **Workspace manifest**: `Cargo.toml` at repo root (33 member crates)
-- **Current test count**: 452 Rust + 66 C# GUI (518 total) -- run `cargo test --workspace` & `dotnet test src_gui/CustomWidget.Dashboard.Tests` to verify. This number is subjected to change but only expected to increase over time.
+- **Workspace manifest**: `Cargo.toml` at repo root (28 workspace members: 27 crates under `crates/` + `tests`)
+- **Current test count**: 461 Rust + 76 C# GUI (537 total) -- run `cargo test --workspace -- --test-threads=1` & `dotnet test src_gui/CustomWidget.Dashboard.Tests` to verify. This number is subjected to change but only expected to increase over time.
 
 
 ### Core Architecture Principle -- "Collect Once, Publish Everywhere"
@@ -138,19 +138,21 @@ fn test_ipc_dispatch_get_status_returns_json() { ... }
 - Widgets read exclusively from `SharedTelemetryCache` -- zero repeated OS API calls per widget.
 - Widgets emit `DrawCommand` batches; the render host composites via DirectComposition / Direct2D.
 
-### Crate Map (33 Rust crates + C# GUI)
+### Crate Map (27 Rust crates under `crates/` + `tests` + C# GUI)
 
 | Crate | Path | Responsibility |
 |---|---|---|
 | `core_engine` | `crates/core_engine` | Tokio async host daemon; subsystem orchestrator; IPC pipe server; event bus; rendering pipeline; desktop overlay |
 | `system_providers` | `crates/system_providers` | Hardware collectors (CPU, RAM, GPU, Network, Battery, Audio, Process, Display, WASAPI FFT, Crypto, Network Diagnostics) + `SharedTelemetryCache` + `TelemetryService` + `TickRateAdvisor` |
 | `widget_sdk` | `crates/widget_sdk` | `WidgetLifecycle` trait, `RenderCanvas`, `BatchRenderCanvas`, `DrawCommand`, reactive signals, settings, frame scheduling, LRU resource cache, SVG, FrameArena |
-| `perf_monitor_widget` | `crates/perf_monitor_widget` | Built-in performance widget -- CPU%, GPU%, RAM used/free with dark glassmorphism card renderer |
+| `system_pulse_widget` | `crates/system_pulse_widget` | Built-in live telemetry widget (`aether.plugin.system_pulse`) -- CPU%, GPU%, RAM%, and alert badges via `SharedTelemetryCache` & `TelemetryAlertEvaluator` |
+| `focus_clock_widget` | `crates/focus_clock_widget` | Built-in Pomodoro focus timer & UTC clock widget (`aether.plugin.focus_clock`) with interactive `HitTestTree` phase controls |
+| `quick_notes_widget` | `crates/quick_notes_widget` | Built-in pinned sticky notes widget (`aether.plugin.quick_notes`) with CRUD operations & atomic `FileSettingsStore` persistence |
 | `widget_parser` | `crates/widget_parser` | TOML widget manifest schema (`WidgetManifest`, `WidgetElement`, `LayoutSpec`) |
 | `ipc_protocol` | `crates/ipc_protocol` | Shared IPC types: `ControlCommand` enum (60+ variants), `MetricPayload` struct, shared-memory ring buffer |
 | `plugin_runtime` | `crates/plugin_runtime` | AppContainer sandbox supervisor, API version compatibility checker, memory guard |
 | `layout_engine` | `crates/layout_engine` | Flexbox layout computation via taffy |
-| `theme_engine` | `crates/theme_engine` | 12-category design token system, JSON theme parser, hot-reload watcher, cascading inheritance, token resolver |
+| `theme_engine` | `crates/theme_engine` | 12-category design token system, neutral `theme.default` fallback + dark/light mode, JSON theme parser, hot-reload watcher, cascading inheritance, token resolver |
 | `animation_engine` | `crates/animation_engine` | Easing curves, spring physics, timeline scheduling |
 | `lua_runtime` | `crates/lua_runtime` | Sandboxed Lua 5.4 scripting bridge with hot code reload |
 | `package_manager` | `crates/package_manager` | npm-style widget installer with Ed25519 signature verification, marketplace catalog |
@@ -167,14 +169,6 @@ fn test_ipc_dispatch_get_status_returns_json() { ... }
 | `observability` | `crates/observability` | Prometheus exporter, ETW tracing, minidump writer, flight recorder |
 | `dev_tools` | `crates/dev_tools` | File-watcher hot-reloader, widget inspector, layout grid overlay, `aether` CLI |
 | `enterprise` | `crates/enterprise` | Group Policy engine, SHA-256 audit logger, Windows Hello `AuthGate` |
-| `weather_widget` | `crates/weather_widget` | Multi-city weather forecast widget |
-| `network_monitor_widget` | `crates/network_monitor_widget` | Network adapter throughput widget |
-| `ai_assistant_widget` | `crates/ai_assistant_widget` | Conversational AI desktop assistant widget |
-| `audio_visualizer_widget` | `crates/audio_visualizer_widget` | WASAPI FFT audio spectrum + SMTC widget |
-| `hardware_pro_widget` | `crates/hardware_pro_widget` | GPU VRAM + CPU core topology matrix widget |
-| `dock_launcher_widget` | `crates/dock_launcher_widget` | Desktop app launcher dock widget |
-| `weather_particles_widget` | `crates/weather_particles_widget` | Atmospheric particle effects widget (rain/snow/embers) |
-| `crypto_stocks_widget` | `crates/crypto_stocks_widget` | Financial market price ticker widget |
 | `CustomWidget.Dashboard` | `src_gui/CustomWidget.Dashboard` | WinUI 3 C# management dashboard -- 13 MVVM pages (requires VS2022 + Windows App SDK 1.5) |
 
 ### Key Interfaces

@@ -74,6 +74,7 @@ impl AetherInstaller {
             ("core_engine.exe", "core_engine.exe"),
             ("dashboard_tui.exe", "dashboard_tui.exe"),
             ("aether-dashboard.exe", "dashboard_tui.exe"),
+            ("aether_dashboard.exe", "dashboard_tui.exe"),
             ("CustomWidget.Dashboard.exe", "CustomWidget.Dashboard.exe"),
         ];
 
@@ -84,18 +85,31 @@ impl AetherInstaller {
             PathBuf::from("src_gui").join("CustomWidget.Dashboard").join("bin").join("Debug").join("net8.0-windows10.0.26100.0").join("win-x64"),
         ];
 
-        for (source_name, target_name) in &exe_mappings {
-            let mut deployed = false;
-            let dest = self.install_dir.join(target_name);
-            if dest.exists() && target_name == &"dashboard_tui.exe" {
-                continue; // already deployed
+        self.deploy_executables_from_dirs(&exe_mappings, &search_dirs)
+    }
+
+    pub(crate) fn deploy_executables_from_dirs(
+        &self,
+        exe_mappings: &[(&str, &str)],
+        search_dirs: &[PathBuf],
+    ) -> anyhow::Result<()> {
+        let mut deployed_targets: std::collections::HashSet<&str> = std::collections::HashSet::new();
+
+        for (source_name, target_name) in exe_mappings {
+            if deployed_targets.contains(target_name) {
+                continue;
             }
-            for dir in &search_dirs {
+            let dest = self.install_dir.join(target_name);
+            let mut deployed = false;
+            for dir in search_dirs {
                 let candidate = dir.join(source_name);
                 if candidate.exists() {
+                    fs::create_dir_all(&self.install_dir)?;
+                    fs::create_dir_all(&self.standalone_dist_dir)?;
                     fs::copy(&candidate, &dest)?;
                     fs::copy(&candidate, self.standalone_dist_dir.join(target_name)).ok();
                     info!("✔ Deployed binary executable: {:?} -> {:?}", candidate, dest);
+                    deployed_targets.insert(target_name);
                     deployed = true;
                     break;
                 }
@@ -124,10 +138,8 @@ impl AetherInstaller {
                             return false;
                         }
                     }
-                } else if path.is_dir() {
-                    if !self.verify_binary_only_package(&path) {
-                        return false;
-                    }
+                } else if path.is_dir() && !self.verify_binary_only_package(&path) {
+                    return false;
                 }
             }
         }
@@ -259,6 +271,12 @@ impl AetherInstaller {
     }
 }
 
+impl Default for AetherInstaller {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
 
@@ -333,6 +351,36 @@ mod tests {
         let installer = AetherInstaller::new();
         assert!(installer.register_windows_uninstall_key().is_ok());
         assert!(installer.unregister_windows_uninstall_key().is_ok());
+    }
+
+    #[test]
+    fn test_installer_overwrites_stale_dashboard_tui_on_upgrade() {
+        let temp_root = env::temp_dir().join("aether_installer_upgrade_test");
+        let _ = fs::remove_dir_all(&temp_root);
+        let install_dir = temp_root.join("bin");
+        let dist_dir = temp_root.join("dist");
+        let src_dir = temp_root.join("target_release");
+        fs::create_dir_all(&install_dir).unwrap();
+        fs::create_dir_all(&dist_dir).unwrap();
+        fs::create_dir_all(&src_dir).unwrap();
+
+        let dest = install_dir.join("dashboard_tui.exe");
+        fs::write(&dest, b"stale_old_tui").unwrap();
+        fs::write(src_dir.join("aether-dashboard.exe"), b"fresh_new_tui").unwrap();
+
+        let installer = AetherInstaller {
+            install_dir: install_dir.clone(),
+            app_data_dir: temp_root.join("data"),
+            standalone_dist_dir: dist_dir,
+        };
+        let mappings = [
+            ("dashboard_tui.exe", "dashboard_tui.exe"),
+            ("aether-dashboard.exe", "dashboard_tui.exe"),
+            ("aether_dashboard.exe", "dashboard_tui.exe"),
+        ];
+        installer.deploy_executables_from_dirs(&mappings, &[src_dir]).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"fresh_new_tui");
+        let _ = fs::remove_dir_all(&temp_root);
     }
 }
 

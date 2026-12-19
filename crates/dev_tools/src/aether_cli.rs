@@ -345,8 +345,8 @@ system_providers = {{ path = "../system_providers" }}
         if !manifest_path.exists() {
             errors.push("Missing required widget.toml manifest".to_string());
         } else if let Ok(content) = std::fs::read_to_string(&manifest_path) {
-            if !content.contains("[widget]") {
-                errors.push("widget.toml missing [widget] table section".to_string());
+            if !content.contains("[widget]") && !content.contains("[metadata]") {
+                errors.push("widget.toml missing [widget] or [metadata] table section".to_string());
             }
             if !content.contains("id") {
                 warnings.push("widget.toml does not declare a widget id".to_string());

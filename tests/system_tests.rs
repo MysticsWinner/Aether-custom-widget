@@ -163,36 +163,31 @@ async fn test_system_adaptive_power_and_glassmorphism_pipeline_e2e() {
 
 #[tokio::test]
 async fn test_system_showcase_widgets_coexistence_e2e() {
-    use audio_visualizer_widget::AudioVisualizerWidget;
-    use dock_launcher_widget::DockLauncherWidget;
-    use hardware_pro_widget::HardwareProWidget;
-    use perf_monitor_widget::PerfMonitorWidget;
+    use focus_clock_widget::FocusClockWidget;
+    use quick_notes_widget::QuickNotesWidget;
     use system_providers::{SharedTelemetryCache, TelemetryService};
+    use system_pulse_widget::SystemPulseWidget;
     use widget_sdk::lifecycle::{TickContext, WidgetLifecycle, WidgetState};
 
     let cache = SharedTelemetryCache::new();
     let mut service = TelemetryService::new(cache.clone());
 
-    // 1. Initialize all 4 built-in showcase widgets
-    let mut perf = PerfMonitorWidget::new(cache.clone());
-    let mut audio = AudioVisualizerWidget::new(cache.clone());
-    let mut hw_pro = HardwareProWidget::new(cache.clone());
-    let mut dock = DockLauncherWidget::new(cache.clone());
+    // 1. Initialize all 3 new showcase plugins
+    let mut pulse = SystemPulseWidget::new(cache.clone());
+    let mut clock = FocusClockWidget::new();
+    let mut notes = QuickNotesWidget::new();
 
-    assert!(perf.on_load().is_ok());
-    assert!(audio.on_load().is_ok());
-    assert!(hw_pro.on_load().is_ok());
-    assert!(dock.on_load().is_ok());
+    assert!(pulse.on_load().is_ok());
+    assert!(clock.on_load().is_ok());
+    assert!(notes.on_load().is_ok());
 
-    assert!(perf.on_mount().is_ok());
-    assert!(audio.on_mount().is_ok());
-    assert!(hw_pro.on_mount().is_ok());
-    assert!(dock.on_mount().is_ok());
+    assert!(pulse.on_mount().is_ok());
+    assert!(clock.on_mount().is_ok());
+    assert!(notes.on_mount().is_ok());
 
-    assert_eq!(perf.state(), WidgetState::Mounted);
-    assert_eq!(audio.state(), WidgetState::Mounted);
-    assert_eq!(hw_pro.state(), WidgetState::Mounted);
-    assert_eq!(dock.state(), WidgetState::Mounted);
+    assert_eq!(pulse.state(), WidgetState::Mounted);
+    assert_eq!(clock.state(), WidgetState::Mounted);
+    assert_eq!(notes.state(), WidgetState::Mounted);
 
     // 2. Perform simultaneous telemetry sampling and multi-widget tick pass
     let _snapshot = service.collect_once().expect("Telemetry collection should succeed");
@@ -202,20 +197,17 @@ async fn test_system_showcase_widgets_coexistence_e2e() {
         frame_index: 1,
     };
 
-    assert!(perf.on_update(&ctx).is_ok());
-    assert!(audio.on_update(&ctx).is_ok());
-    assert!(hw_pro.on_update(&ctx).is_ok());
-    assert!(dock.on_update(&ctx).is_ok());
+    assert!(pulse.on_update(&ctx).is_ok());
+    assert!(clock.on_update(&ctx).is_ok());
+    assert!(notes.on_update(&ctx).is_ok());
 
     // 3. Gracefully tear down all widgets
-    assert!(perf.on_unmount().is_ok());
-    assert!(audio.on_unmount().is_ok());
-    assert!(hw_pro.on_unmount().is_ok());
-    assert!(dock.on_unmount().is_ok());
+    assert!(pulse.on_unmount().is_ok());
+    assert!(clock.on_unmount().is_ok());
+    assert!(notes.on_unmount().is_ok());
 
-    assert!(perf.on_unload().is_ok());
-    assert!(audio.on_unload().is_ok());
-    assert!(hw_pro.on_unload().is_ok());
-    assert!(dock.on_unload().is_ok());
+    assert!(pulse.on_unload().is_ok());
+    assert!(clock.on_unload().is_ok());
+    assert!(notes.on_unload().is_ok());
 }
 

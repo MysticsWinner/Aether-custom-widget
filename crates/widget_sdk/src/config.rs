@@ -89,8 +89,8 @@ mod tests {
 
     #[test]
     fn test_widget_config_default_values() {
-        let cfg = WidgetConfig::new("perf_monitor");
-        assert_eq!(cfg.widget_id, "perf_monitor");
+        let cfg = WidgetConfig::new("aether.plugin.system_pulse");
+        assert_eq!(cfg.widget_id, "aether.plugin.system_pulse");
         assert!((cfg.display_options.opacity - 1.0).abs() < f32::EPSILON);
         assert!((cfg.display_options.scale - 1.0).abs() < f32::EPSILON);
         assert!(!cfg.display_options.locked);
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn test_widget_config_serialization_roundtrip() {
         let cfg = WidgetConfig {
-            widget_id: "weather_widget".to_string(),
+            widget_id: "aether.plugin.focus_clock".to_string(),
             display_options: DisplayOptions {
                 opacity: 0.8,
                 scale: 1.2,

@@ -1,6 +1,6 @@
 //! Next-Gen Windows Desktop Customization Platform - Marketplace Package Manager Crate
 //!
-//! Provides an npm-like CLI package installation experience (install weather-widget, install spotify-widget, install taskbar-plus)
+//! Provides an npm-like CLI package installation experience (install system-pulse, install focus-clock, install quick-notes)
 //! powered by Ed25519 cryptographic signature verification and local package management.
 
 pub mod benchmark;

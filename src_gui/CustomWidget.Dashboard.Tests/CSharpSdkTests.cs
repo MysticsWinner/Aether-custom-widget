@@ -78,8 +78,8 @@ public sealed class CSharpSdkTests
         string json = canvas.ToJsonBatch();
         StringAssert.Contains(json, "Frame #42");
 
-        widget.OnEvent("theme.changed", "cyberpunk");
-        Assert.AreEqual("theme.changed:cyberpunk", widget.LastEventTopic);
+        widget.OnEvent("theme.changed", "theme.default");
+        Assert.AreEqual("theme.changed:theme.default", widget.LastEventTopic);
 
         await widget.OnUnmountAsync();
         Assert.AreEqual(WidgetState.Unmounted, widget.State);
@@ -111,8 +111,8 @@ public sealed class CSharpSdkTests
 
         var box1 = new CustomWidget.Dashboard.Models.CanvasWidgetBox
         {
-            WidgetId = "perf_monitor_widget",
-            DisplayName = "Perf Monitor",
+            WidgetId = "aether.plugin.system_pulse",
+            DisplayName = "System Pulse Telemetry",
             X = 128,
             Y = 96,
             Width = 320,
@@ -129,8 +129,8 @@ public sealed class CSharpSdkTests
 
         var peer = new CustomWidget.Dashboard.Models.CanvasWidgetBox
         {
-            WidgetId = "weather_widget",
-            DisplayName = "Weather",
+            WidgetId = "aether.plugin.focus_clock",
+            DisplayName = "Focus Clock",
             X = 130, // within 8px threshold of 128
             Y = 400,
             Width = 120,
@@ -138,7 +138,7 @@ public sealed class CSharpSdkTests
         };
         var guides = box1.ComputeSnapGuides(new[] { box1, peer });
         Assert.IsTrue(guides.Count >= 1);
-        StringAssert.Contains(guides[0], "AlignLeft:weather_widget");
+        StringAssert.Contains(guides[0], "AlignLeft:aether.plugin.focus_clock");
     }
 
     [TestMethod]
@@ -146,8 +146,8 @@ public sealed class CSharpSdkTests
     {
         var pkg = new CustomWidget.Dashboard.ViewModels.MarketplacePackageItem
         {
-            Id = "com.aether.weather-radar",
-            Name = "Aero Weather Radar HD",
+            Id = "aether.plugin.focus_clock",
+            Name = "Focus Clock & Pomodoro",
             Rating = 4.0,
             ReviewCount = 1,
             CrashFreeRatePct = 99.9
@@ -155,7 +155,7 @@ public sealed class CSharpSdkTests
         Assert.AreEqual("99.9% Crash-Free", pkg.CrashFreeText);
 
         var vm = new CustomWidget.Dashboard.ViewModels.MarketplaceViewModel(null!);
-        await vm.SubmitReviewAsync((pkg, 5, "Awesome radar animations!"));
+        await vm.SubmitReviewAsync((pkg, 5, "Awesome focus timer!"));
         Assert.AreEqual(2, pkg.ReviewCount);
         Assert.AreEqual(4.5, pkg.Rating);
     }

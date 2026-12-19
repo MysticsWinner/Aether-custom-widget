@@ -22,10 +22,9 @@
                 <Button x:Name="PresetBtn" Grid.Column="1" Content="✨ Presets" Style="{StaticResource AccentButtonStyle}" Padding="14,8,14,8" CornerRadius="6" VerticalAlignment="Center">
                     <Button.Flyout>
                         <MenuFlyout>
-                            <MenuFlyoutItem Text="Futuristic Cyberpunk Neon" Click="Preset_Click" Tag="Futuristic Cyberpunk Neon Workstation with glowing gauges" />
-                            <MenuFlyoutItem Text="Minimalist Battery Saver Clock" Click="Preset_Click" Tag="Minimalist battery saver clock setup with dark solid surface" />
-                            <MenuFlyoutItem Text="Aero Glass Audio Studio" Click="Preset_Click" Tag="Aero translucent glass audio visualizer desktop setup" />
-                            <MenuFlyoutItem Text="High Performance Gaming HUD" Click="Preset_Click" Tag="High performance 120fps gaming HUD with compact metrics" />
+                            <MenuFlyoutItem Text="Telemetry &amp; Focus Workstation" Click="Preset_Click" Tag="Balanced workstation with System Pulse Telemetry and Focus Clock" />
+                            <MenuFlyoutItem Text="Compact Focus Mode" Click="Preset_Click" Tag="Compact low-distraction Focus Clock and Quick Notes setup" />
+                            <MenuFlyoutItem Text="Full 3-Plugin Studio" Click="Preset_Click" Tag="Mount System Pulse, Focus Clock, and Quick Notes with neutral Mica theme" />
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
@@ -40,16 +39,16 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="PromptInput" Grid.Column="0" PlaceholderText="e.g., Make my desktop look like a futuristic cyberpunk workstation while keeping resource usage low." KeyDown="PromptInput_KeyDown" />
+                        <TextBox x:Name="PromptInput" Grid.Column="0" PlaceholderText="e.g., Organize my desktop with System Pulse, Focus Clock, and Quick Notes..." KeyDown="PromptInput_KeyDown" />
                         <Button x:Name="SynthesizeBtn" Grid.Column="1" Content="✨ Synthesize Setup" Click="Synthesize_Click" Style="{StaticResource AccentButtonStyle}" Padding="16,8,16,8" CornerRadius="6" />
                     </Grid>
 
                     <!-- Quick Preset Chips -->
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
                         <TextBlock Text="Quick Prompts:" FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" VerticalAlignment="Center" />
-                        <Button Content="Cyberpunk Neon" Click="PresetChip_Click" Tag="Futuristic Cyberpunk Neon Workstation" Padding="8,4,8,4" CornerRadius="4" />
-                        <Button Content="Minimal Dark" Click="PresetChip_Click" Tag="Minimalist battery saver clock setup" Padding="8,4,8,4" CornerRadius="4" />
-                        <Button Content="Aero Glass Studio" Click="PresetChip_Click" Tag="Aero translucent glass audio desktop" Padding="8,4,8,4" CornerRadius="4" />
+                        <Button Content="Telemetry + Focus" Click="PresetChip_Click" Tag="Balanced workstation with System Pulse Telemetry and Focus Clock" Padding="8,4,8,4" CornerRadius="4" />
+                        <Button Content="Compact Focus" Click="PresetChip_Click" Tag="Compact focus clock and notes setup" Padding="8,4,8,4" CornerRadius="4" />
+                        <Button Content="All 3 Plugins" Click="PresetChip_Click" Tag="Mount System Pulse, Focus Clock, and Quick Notes" Padding="8,4,8,4" CornerRadius="4" />
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -64,8 +63,8 @@
                     <TextBlock x:Name="SummaryText" Text="Enter a prompt above and click Synthesize Setup to generate intent preview." FontSize="13" Foreground="{StaticResource AetherTextSecondaryBrush}" TextWrapping="Wrap" />
 
                     <StackPanel x:Name="DetailsPanel" Visibility="Collapsed" Spacing="8" Margin="0,8,0,0">
-                        <TextBlock x:Name="ThemeText" Text="Generated Theme: theme.cyberpunk.neon" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherAccentBrush}" />
-                        <TextBlock x:Name="MaterialText" Text="Recommended Material: Glass (Blur radius: 20px)" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                        <TextBlock x:Name="ThemeText" Text="Generated Theme: theme.default" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherAccentBrush}" />
+                        <TextBlock x:Name="MaterialText" Text="Recommended Material: Mica System Material Layer" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherTextPrimaryBrush}" />
                         <TextBlock x:Name="PerfText" Text="Predicted Resource Footprint: 0.08% CPU | 18 MB RAM" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherSuccessBrush}" />
                         <TextBlock x:Name="SecurityGateText" Text="Security Capability Gate: PASSED (All permissions verified)" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherSuccessBrush}" />
 

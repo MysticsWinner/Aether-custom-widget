@@ -27,8 +27,9 @@
 | `widget_sdk` | `rendering` | `test_render_canvas_batching` | Batching `DrawCommand::FillRect` and `Text` primitives. |
 | `widget_sdk` | `animations` | `test_easing_curve` | Easing curve interpolation bounds $[0.0, 1.0]$. |
 | `widget_sdk` | `animations` | `test_spring_animation_convergence` | Hooke's law spring physics convergence over time. |
-| `perf_monitor_widget`| `renderer` | `test_full_load_renders_correctly` | Bar fill visual rendering calculations at 100% metrics load. |
-| `perf_monitor_widget`| `renderer` | `test_zero_metrics_no_panic` | Edge case validation for 0% metric telemetry input. |
+| `system_pulse_widget`| `lib` / `renderer` | `test_system_pulse_lifecycle_and_alerts` | Verifies CPU/GPU/RAM snapshot rendering, reactive signals, and telemetry alert evaluation. |
+| `focus_clock_widget` | `lib` | `test_focus_clock_pomodoro_and_hit_testing` | Validates UTC clock rendering, Pomodoro phase transitions, and interactive `HitTestTree` actions. |
+| `quick_notes_widget` | `lib` | `test_quick_notes_crud_and_persistence` | Confirms note creation/pinning/removal and atomic `FileSettingsStore` disk roundtrip. |
 | `ipc_protocol` | `messages` | `test_control_command_serialization`| JSON roundtrip parsing for all `ControlCommand` variants. |
 | `plugin_runtime` | `compatibility` | `test_semver_compatibility` | Major-version SemVer compatibility checker. |
 | `production_engine` | `stress_test` | `test_stress_testing_harness` | High-iteration loop execution without panic. |

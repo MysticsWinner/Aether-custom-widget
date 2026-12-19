@@ -26,11 +26,32 @@ impl EmbeddedLuaPluginHost {
         cache: SharedTelemetryCache,
         pos_store: WidgetPositionStore,
     ) -> Result<Self, LuaRuntimeError> {
-        let lua = Lua::new();
+        // In mlua 0.9, base globals are always loaded; omit IO, OS, PACKAGE, and DEBUG.
+        let allowed_stdlib = mlua::StdLib::TABLE
+            | mlua::StdLib::STRING
+            | mlua::StdLib::MATH
+            | mlua::StdLib::UTF8;
+        let lua = Lua::new_with(allowed_stdlib, mlua::LuaOptions::default())?;
+        // Default 16 MB memory ceiling to prevent runaway widget allocations.
+        let _ = lua.set_memory_limit(16 * 1024 * 1024)?;
 
         // Register restricted safe APIs for widget scripts
         {
             let globals = lua.globals();
+
+            // Explicitly strip dangerous globals/loaders so scripts cannot escape the sandbox.
+            for forbidden in [
+                "io",
+                "os",
+                "package",
+                "debug",
+                "dofile",
+                "loadfile",
+                "require",
+                "collectgarbage",
+            ] {
+                globals.set(forbidden, mlua::Value::Nil)?;
+            }
 
             let print_fn = lua.create_function(|_, msg: String| {
                 tracing::info!(target: "lua_plugin", "{}", msg);
@@ -244,6 +265,11 @@ impl EmbeddedLuaPluginHost {
         }
     }
 
+    /// Sets the Lua VM memory limit in bytes, returning the previous limit.
+    pub fn set_memory_limit_bytes(&self, limit: usize) -> Result<usize, LuaRuntimeError> {
+        Ok(self.lua.set_memory_limit(limit)?)
+    }
+
     pub fn cache(&self) -> &SharedTelemetryCache {
         &self.cache
     }
@@ -330,8 +356,8 @@ mod tests {
         cache.update_snapshot(snap);
 
         let pos_store = WidgetPositionStore::in_memory();
-        pos_store.set_position("perf_monitor_widget", 320, 180).unwrap();
-        pos_store.set_locked("perf_monitor_widget", true).unwrap();
+        pos_store.set_position("aether.plugin.system_pulse", 320, 180).unwrap();
+        pos_store.set_locked("aether.plugin.system_pulse", true).unwrap();
 
         let host = EmbeddedLuaPluginHost::with_providers(cache, pos_store).unwrap();
 
@@ -340,8 +366,8 @@ mod tests {
             local gpu = get_gpu_pct()
             local used, total = get_memory_mb()
             local net = get_net_rate()
-            local x, y = get_widget_position("perf_monitor_widget")
-            local locked = is_widget_locked("perf_monitor_widget")
+            local x, y = get_widget_position("aether.plugin.system_pulse")
+            local locked = is_widget_locked("aether.plugin.system_pulse")
 
             assert(cpu > 50.0, "CPU should match snapshot")
             assert(gpu > 20.0, "GPU should match snapshot")
@@ -406,6 +432,39 @@ mod tests {
                 .contains("Lua instruction limit exceeded"),
             "Unexpected error: {infinite_err}"
         );
+    }
+
+    #[test]
+    fn test_lua_sandbox_blocks_os_io_package_debug_and_file_loaders() {
+        let host = EmbeddedLuaPluginHost::new().unwrap();
+        let script = r#"
+            assert(os == nil, "os must be disabled")
+            assert(io == nil, "io must be disabled")
+            assert(package == nil, "package must be disabled")
+            assert(debug == nil, "debug must be disabled")
+            assert(dofile == nil, "dofile must be disabled")
+            assert(loadfile == nil, "loadfile must be disabled")
+            assert(require == nil, "require must be disabled")
+            assert(collectgarbage == nil, "collectgarbage must be disabled")
+            return "sandbox_ok"
+        "#;
+        assert_eq!(host.eval_script(script).unwrap(), "sandbox_ok");
+        assert!(host.execute_script("os.execute('echo pwned')").is_err());
+        assert!(host.execute_script("io.open('C:\\\\Windows\\\\win.ini', 'r')").is_err());
+    }
+
+    #[test]
+    fn test_lua_sandbox_enforces_memory_limit() {
+        let host = EmbeddedLuaPluginHost::new().unwrap();
+        let _prev = host.set_memory_limit_bytes(256 * 1024).unwrap();
+        let oom_script = r#"
+            local t = {}
+            for i = 1, 50000 do
+                t[i] = string.rep("x", 128)
+            end
+            return "should_not_reach"
+        "#;
+        assert!(host.eval_script(oom_script).is_err());
     }
 }
 

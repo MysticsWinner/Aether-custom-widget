@@ -16,7 +16,11 @@ fn create_test_shared_state() -> IpcSharedState {
     IpcSharedState::new(
         cache,
         desktop_window,
-        vec!["aether.builtin.perf_monitor".to_string()],
+        vec![
+            "aether.plugin.system_pulse".to_string(),
+            "aether.plugin.focus_clock".to_string(),
+            "aether.plugin.quick_notes".to_string(),
+        ],
     )
 }
 

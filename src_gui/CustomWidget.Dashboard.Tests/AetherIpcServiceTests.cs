@@ -61,6 +61,13 @@ public class AetherIpcServiceTests
     }
 
     [TestMethod]
+    public void Test_NamedPipeClient_FrameCommand_EnsuresTrailingNewline()
+    {
+        Assert.AreEqual("\"Ping\"\n", CustomWidget.Dashboard.IPCClient.NamedPipeClient.FrameCommand("\"Ping\""));
+        Assert.AreEqual("\"Ping\"\n", CustomWidget.Dashboard.IPCClient.NamedPipeClient.FrameCommand("\"Ping\"\n"));
+    }
+
+    [TestMethod]
     public async Task Test_NamedPipeClient_Cancellation_ReturnsCancelledJson()
     {
         var client = new CustomWidget.Dashboard.IPCClient.NamedPipeClient();

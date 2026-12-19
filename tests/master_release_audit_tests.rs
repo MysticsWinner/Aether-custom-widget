@@ -12,7 +12,6 @@
 
 use std::sync::Arc;
 
-use ai_assistant_widget::AiAssistantWidget;
 use core_engine::ipc_server::{dispatch_command, IpcSharedState};
 use core_engine::widget_config_store::WidgetConfigStore;
 use core_engine::{
@@ -21,10 +20,10 @@ use core_engine::{
     ProductionSubsystem, ProfilerSubsystem, RedundancySupervisor, RenderSubsystem,
     TelemetrySubsystem, ThemeEngineSubsystem,
 };
-use network_monitor_widget::NetworkMonitorWidget;
-use perf_monitor_widget::PerfMonitorWidget;
+use focus_clock_widget::FocusClockWidget;
+use quick_notes_widget::QuickNotesWidget;
 use system_providers::SharedTelemetryCache;
-use weather_widget::WeatherWidget;
+use system_pulse_widget::SystemPulseWidget;
 use widget_sdk::contrast::ContrastGuard;
 use widget_sdk::lifecycle::{TickContext, WidgetLifecycle, WidgetState};
 use widget_sdk::rendering::Color;
@@ -39,10 +38,9 @@ fn setup_master_ipc_state() -> IpcSharedState {
         cache,
         desktop_window,
         vec![
-            "aether.builtin.perf_monitor".to_string(),
-            "aether.builtin.network_monitor".to_string(),
-            "aether.builtin.weather".to_string(),
-            "aether.builtin.ai_assistant".to_string(),
+            "aether.plugin.system_pulse".to_string(),
+            "aether.plugin.focus_clock".to_string(),
+            "aether.plugin.quick_notes".to_string(),
         ],
     )
 }
@@ -59,39 +57,33 @@ fn test_master_audit_all_widgets_full_lifecycle_transitions() {
     assert!((0.0..=100.0).contains(&snap.cpu_usage_pct));
     cache.update_snapshot(snap);
 
-    // Instantiate all 4 built-in widgets
-    let mut perf_widget = PerfMonitorWidget::new(cache.clone());
-    let mut net_widget = NetworkMonitorWidget::new(cache.clone());
-    let mut weather_widget = WeatherWidget::new(cache.clone());
-    let mut ai_widget = AiAssistantWidget::new(cache.clone());
+    // Instantiate all 3 new platform plugins
+    let mut pulse_widget = SystemPulseWidget::new(cache.clone());
+    let mut clock_widget = FocusClockWidget::new();
+    let mut notes_widget = QuickNotesWidget::new();
 
     // 1. Initial state must be Unloaded
-    assert_eq!(perf_widget.state(), WidgetState::Unloaded);
-    assert_eq!(net_widget.state(), WidgetState::Unloaded);
-    assert_eq!(weather_widget.state(), WidgetState::Unloaded);
-    assert_eq!(ai_widget.state(), WidgetState::Unloaded);
+    assert_eq!(pulse_widget.state(), WidgetState::Unloaded);
+    assert_eq!(clock_widget.state(), WidgetState::Unloaded);
+    assert_eq!(notes_widget.state(), WidgetState::Unloaded);
 
     // 2. on_load transition
-    assert!(perf_widget.on_load().is_ok());
-    assert!(net_widget.on_load().is_ok());
-    assert!(weather_widget.on_load().is_ok());
-    assert!(ai_widget.on_load().is_ok());
+    assert!(pulse_widget.on_load().is_ok());
+    assert!(clock_widget.on_load().is_ok());
+    assert!(notes_widget.on_load().is_ok());
 
-    assert_eq!(perf_widget.state(), WidgetState::Loaded);
-    assert_eq!(net_widget.state(), WidgetState::Loaded);
-    assert_eq!(weather_widget.state(), WidgetState::Loaded);
-    assert_eq!(ai_widget.state(), WidgetState::Loaded);
+    assert_eq!(pulse_widget.state(), WidgetState::Loaded);
+    assert_eq!(clock_widget.state(), WidgetState::Loaded);
+    assert_eq!(notes_widget.state(), WidgetState::Loaded);
 
     // 3. on_mount transition
-    assert!(perf_widget.on_mount().is_ok());
-    assert!(net_widget.on_mount().is_ok());
-    assert!(weather_widget.on_mount().is_ok());
-    assert!(ai_widget.on_mount().is_ok());
+    assert!(pulse_widget.on_mount().is_ok());
+    assert!(clock_widget.on_mount().is_ok());
+    assert!(notes_widget.on_mount().is_ok());
 
-    assert_eq!(perf_widget.state(), WidgetState::Mounted);
-    assert_eq!(net_widget.state(), WidgetState::Mounted);
-    assert_eq!(weather_widget.state(), WidgetState::Mounted);
-    assert_eq!(ai_widget.state(), WidgetState::Mounted);
+    assert_eq!(pulse_widget.state(), WidgetState::Mounted);
+    assert_eq!(clock_widget.state(), WidgetState::Mounted);
+    assert_eq!(notes_widget.state(), WidgetState::Mounted);
 
     // 4. on_update passes (Simulate 10 ticks)
     let ctx = TickContext {
@@ -106,33 +98,28 @@ fn test_master_audit_all_widgets_full_lifecycle_transitions() {
             frame_index: i,
             ..ctx
         };
-        assert!(perf_widget.on_update(&tick_ctx).is_ok());
-        assert!(net_widget.on_update(&tick_ctx).is_ok());
-        assert!(weather_widget.on_update(&tick_ctx).is_ok());
-        assert!(ai_widget.on_update(&tick_ctx).is_ok());
+        assert!(pulse_widget.on_update(&tick_ctx).is_ok());
+        assert!(clock_widget.on_update(&tick_ctx).is_ok());
+        assert!(notes_widget.on_update(&tick_ctx).is_ok());
     }
 
     // 5. on_unmount transition
-    assert!(perf_widget.on_unmount().is_ok());
-    assert!(net_widget.on_unmount().is_ok());
-    assert!(weather_widget.on_unmount().is_ok());
-    assert!(ai_widget.on_unmount().is_ok());
+    assert!(pulse_widget.on_unmount().is_ok());
+    assert!(clock_widget.on_unmount().is_ok());
+    assert!(notes_widget.on_unmount().is_ok());
 
-    assert_eq!(perf_widget.state(), WidgetState::Unmounted);
-    assert_eq!(net_widget.state(), WidgetState::Unmounted);
-    assert_eq!(weather_widget.state(), WidgetState::Unmounted);
-    assert_eq!(ai_widget.state(), WidgetState::Unmounted);
+    assert_eq!(pulse_widget.state(), WidgetState::Unmounted);
+    assert_eq!(clock_widget.state(), WidgetState::Unmounted);
+    assert_eq!(notes_widget.state(), WidgetState::Unmounted);
 
     // 6. on_unload transition
-    assert!(perf_widget.on_unload().is_ok());
-    assert!(net_widget.on_unload().is_ok());
-    assert!(weather_widget.on_unload().is_ok());
-    assert!(ai_widget.on_unload().is_ok());
+    assert!(pulse_widget.on_unload().is_ok());
+    assert!(clock_widget.on_unload().is_ok());
+    assert!(notes_widget.on_unload().is_ok());
 
-    assert_eq!(perf_widget.state(), WidgetState::Unloaded);
-    assert_eq!(net_widget.state(), WidgetState::Unloaded);
-    assert_eq!(weather_widget.state(), WidgetState::Unloaded);
-    assert_eq!(ai_widget.state(), WidgetState::Unloaded);
+    assert_eq!(pulse_widget.state(), WidgetState::Unloaded);
+    assert_eq!(clock_widget.state(), WidgetState::Unloaded);
+    assert_eq!(notes_widget.state(), WidgetState::Unloaded);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -149,15 +136,15 @@ fn test_master_audit_ipc_contract_full_dispatch_matrix() {
         "\"ListWidgets\"",
         "\"GetSubsystemHealth\"",
         "{\"SetThemeMode\":{\"mode\":\"dark\"}}",
-        "{\"SetWidgetPosition\":{\"widget_id\":\"aether.builtin.perf_monitor\",\"x\":150,\"y\":250}}",
-        "{\"SetWidgetOpacity\":{\"widget_id\":\"aether.builtin.perf_monitor\",\"opacity\":0.85}}",
-        "{\"EnableWidget\":{\"widget_id\":\"aether.builtin.perf_monitor\"}}",
-        "{\"DisableWidget\":{\"widget_id\":\"aether.builtin.perf_monitor\"}}",
-        "{\"ResetWidgetConfig\":{\"widget_id\":\"aether.builtin.perf_monitor\"}}",
-        "{\"QuickSwapWidget\":{\"from_id\":\"aether.builtin.perf_monitor\",\"to_id\":\"aether.builtin.network_monitor\",\"mode\":\"position\"}}",
-        "{\"UpdateWidgetDisplayOptions\":{\"widget_id\":\"aether.builtin.perf_monitor\",\"display_options\":{\"opacity\":0.9,\"scale\":1.0,\"locked\":true,\"enabled\":true}}}",
-        "{\"LoadWidget\":{\"manifest_path\":\"crates/perf_monitor_widget/widget.toml\"}}",
-        "{\"UnloadWidget\":{\"widget_id\":\"aether.builtin.perf_monitor\"}}",
+        "{\"SetWidgetPosition\":{\"widget_id\":\"aether.plugin.system_pulse\",\"x\":150,\"y\":250}}",
+        "{\"SetWidgetOpacity\":{\"widget_id\":\"aether.plugin.system_pulse\",\"opacity\":0.85}}",
+        "{\"EnableWidget\":{\"widget_id\":\"aether.plugin.system_pulse\"}}",
+        "{\"DisableWidget\":{\"widget_id\":\"aether.plugin.system_pulse\"}}",
+        "{\"ResetWidgetConfig\":{\"widget_id\":\"aether.plugin.system_pulse\"}}",
+        "{\"QuickSwapWidget\":{\"from_id\":\"aether.plugin.system_pulse\",\"to_id\":\"aether.plugin.focus_clock\",\"mode\":\"position\"}}",
+        "{\"UpdateWidgetDisplayOptions\":{\"widget_id\":\"aether.plugin.system_pulse\",\"display_options\":{\"opacity\":0.9,\"scale\":1.0,\"locked\":true,\"enabled\":true}}}",
+        "{\"LoadWidget\":{\"manifest_path\":\"crates/system_pulse_widget/widget.toml\"}}",
+        "{\"UnloadWidget\":{\"widget_id\":\"aether.plugin.system_pulse\"}}",
     ];
 
     for raw_cmd in commands {

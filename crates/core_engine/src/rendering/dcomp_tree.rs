@@ -779,14 +779,14 @@ mod tests {
     #[test]
     fn test_hdr10_format_switch() {
         let mut tree = DCompVisualTreeManager::new();
-        tree.update_node("weather_widget", RectF::new(400.0, 50.0, 250.0, 150.0), 1.0, 0);
+        tree.update_node("focus_clock", RectF::new(400.0, 50.0, 250.0, 150.0), 1.0, 0);
         let _ = tree.commit_pass();
 
         tree.set_color_format(SwapchainColorFormat::R10G10B10A2Unorm);
         assert_eq!(tree.color_format(), SwapchainColorFormat::R10G10B10A2Unorm);
 
         let dirty = tree.commit_pass();
-        assert_eq!(dirty, vec!["weather_widget".to_string()]);
+        assert_eq!(dirty, vec!["focus_clock".to_string()]);
     }
 
     #[test]

@@ -120,18 +120,18 @@ async fn test_04_theme_hot_reload_token_resolution_integration() {
 async fn test_05_marketplace_npm_install_ed25519_integration() {
     let mut pm = PackageManager::new();
 
-    let weather = pm.install("weather-widget").unwrap();
-    assert_eq!(weather.id, "weather-widget");
+    let pulse = pm.install("system-pulse").unwrap();
+    assert_eq!(pulse.id, "system-pulse");
 
-    let spotify = pm.install("spotify-widget").unwrap();
-    assert_eq!(spotify.id, "spotify-widget");
+    let clock = pm.install("focus-clock").unwrap();
+    assert_eq!(clock.id, "focus-clock");
 
-    let taskbar = pm.install("taskbar-plus").unwrap();
-    assert_eq!(taskbar.id, "taskbar-plus");
+    let notes = pm.install("quick-notes").unwrap();
+    assert_eq!(notes.id, "quick-notes");
 
     assert_eq!(pm.list().len(), 3);
 
-    assert!(pm.uninstall("weather-widget").is_ok());
+    assert!(pm.uninstall("system-pulse").is_ok());
     assert_eq!(pm.list().len(), 2);
 }
 
@@ -276,24 +276,21 @@ async fn test_12_context_aware_profile_automation_and_rollback() {
 }
 
 #[tokio::test]
-async fn test_13_crypto_financial_and_network_diagnostics_integration() {
-    use crypto_stocks_widget::CryptoStocksWidget;
-    use system_providers::{CryptoFinancialProvider, NetworkDiagnosticsProvider, SharedTelemetryCache, TelemetrySnapshot};
+async fn test_13_system_pulse_and_network_diagnostics_integration() {
+    use system_providers::{NetworkDiagnosticsProvider, SharedTelemetryCache, TelemetrySnapshot};
+    use system_pulse_widget::SystemPulseWidget;
     use widget_sdk::lifecycle::{TickContext, WidgetLifecycle, WidgetState};
 
-    let mut crypto_prov = CryptoFinancialProvider::new();
     let mut net_prov = NetworkDiagnosticsProvider::new();
     let cache = SharedTelemetryCache::new();
-
-    let assets = crypto_prov.sample_all().expect("Crypto assets sampled");
     let net_diag = net_prov.sample().expect("Network diagnostics sampled");
 
     let mut snap = TelemetrySnapshot::default();
-    snap.crypto_assets = assets;
+    snap.cpu_usage_pct = 55.0;
     snap.network_diagnostics = net_diag;
     cache.update_snapshot(snap);
 
-    let mut widget = CryptoStocksWidget::new(cache.clone());
+    let mut widget = SystemPulseWidget::new(cache.clone());
     assert!(widget.on_load().is_ok());
     assert!(widget.on_mount().is_ok());
 
@@ -304,27 +301,32 @@ async fn test_13_crypto_financial_and_network_diagnostics_integration() {
     };
     assert!(widget.on_update(&ctx).is_ok());
     assert_eq!(widget.state(), WidgetState::Mounted);
-    assert_eq!(widget.selected_symbol(), "BTC");
+    assert_eq!(widget.cpu_pct(), 55.0);
 
     assert!(widget.on_unmount().is_ok());
     assert!(widget.on_unload().is_ok());
 }
 
 #[tokio::test]
-async fn test_14_ambient_weather_particles_and_frame_arena_integration() {
+async fn test_14_focus_clock_quick_notes_and_frame_arena_integration() {
     use core_engine::rendering::virtual_desktops::{VirtualDesktopManager, VirtualDesktopPinning};
+    use focus_clock_widget::FocusClockWidget;
     use observability::FlightRecorder;
-    use weather_particles_widget::WeatherParticlesWidget;
+    use quick_notes_widget::QuickNotesWidget;
     use widget_sdk::lifecycle::{TickContext, WidgetLifecycle};
     use widget_sdk::FrameArena;
 
     let recorder = FlightRecorder::new(100);
-    recorder.record("WEATHER", "Mounting weather particles widget", "INFO");
+    recorder.record("PLUGIN", "Mounting focus_clock and quick_notes widgets", "INFO");
 
-    let cache = system_providers::SharedTelemetryCache::new();
-    let mut widget = WeatherParticlesWidget::new(cache);
-    assert!(widget.on_load().is_ok());
-    assert!(widget.on_mount().is_ok());
+    let mut clock = FocusClockWidget::new();
+    let mut notes = QuickNotesWidget::new();
+    assert!(clock.on_load().is_ok());
+    assert!(notes.on_load().is_ok());
+    assert!(clock.on_mount().is_ok());
+    assert!(notes.on_mount().is_ok());
+    clock.start_focus();
+    notes.add_note("Verify 3 new plugins", true);
 
     let arena = FrameArena::with_capacity(16384);
     let _draw_buf = arena.alloc(2048, 8).expect("Allocation should succeed in frame arena");
@@ -332,11 +334,11 @@ async fn test_14_ambient_weather_particles_and_frame_arena_integration() {
 
     let ctx = TickContext {
         timestamp_ms: 1000,
-        delta_time_ms: 16.0,
+        delta_time_ms: 1000.0,
         frame_index: 1,
     };
-    assert!(widget.on_update(&ctx).is_ok());
-    assert!(widget.active_particles_count() > 0);
+    assert!(clock.on_update(&ctx).is_ok());
+    assert!(notes.on_update(&ctx).is_ok());
 
     arena.reset();
     assert_eq!(arena.used_bytes(), 0);
@@ -345,8 +347,10 @@ async fn test_14_ambient_weather_particles_and_frame_arena_integration() {
     assert_eq!(v_desktop.pinning(), &VirtualDesktopPinning::PinnedGlobally);
     assert_eq!(v_desktop.dpi_scale().effective_dpi, 96);
 
-    assert!(widget.on_unmount().is_ok());
-    assert!(widget.on_unload().is_ok());
+    assert!(clock.on_unmount().is_ok());
+    assert!(notes.on_unmount().is_ok());
+    assert!(clock.on_unload().is_ok());
+    assert!(notes.on_unload().is_ok());
     assert_eq!(recorder.count(), 1);
 }
 

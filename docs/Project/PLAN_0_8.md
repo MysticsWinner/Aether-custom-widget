@@ -1,5 +1,8 @@
 # Aether v0.8 — Gap Analysis & Requirements Plan
 
+> **2026-12-19 Progress Update:** Gaps **G1** (IPC owner-only SDDL, `reject_remote_clients`, PID check, chunked 1 MiB framing), **G2** (Lua stdlib allowlist, globals stripped, 16 MB memory cap), **G5** (async `AutoUpdater` + atomic `.tmp` + strict SHA-256), **G7** (real `NtQuerySystemInformation` per-core CPU deltas), **G8/G9** (removed synthetic sine-wave audio, `"Resonance"` fake track, and hardcoded crypto prices — replaced with real `IAudioMeterInformation` endpoint peaks & truthful `is_live: false`), **G14** (`LICENSE`, `SECURITY.md`, `.gitattributes`, updated README, CI `--all-targets` & `--test-threads=1`), and the installer `dashboard_tui.exe` upgrade overwrite bug have been resolved and tracked as `FR-021`–`FR-027` in [`FUNCTIONAL_REQUIREMENTS.md`](FUNCTIONAL_REQUIREMENTS.md).  
+> **All remaining non-completed functional requirements** are tracked exclusively in **[`NON_COMPLETED_REQUIREMENTS.md`](NON_COMPLETED_REQUIREMENTS.md)** (`FR-NC-001`–`FR-NC-014`).
+
 Nov 24, 2026 · @Tanmay
 
 ## Summary

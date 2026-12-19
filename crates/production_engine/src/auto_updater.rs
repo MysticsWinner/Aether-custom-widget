@@ -53,98 +53,227 @@ impl AutoUpdater {
         &self.update_manifest_url
     }
 
-    /// Checks for available updates by comparing current version against a release manifest.
-    ///
-    /// Returns `Some(UpdateInfo)` if a newer version exists, `None` otherwise.
-    /// Network transport performs a synchronous HTTP GET via `reqwest::blocking` to fetch
-    /// and deserialize the release manifest JSON.
-    pub fn check_for_updates(&self) -> Option<UpdateInfo> {
+    /// Checks for available updates asynchronously without blocking a Tokio runtime.
+    pub async fn check_for_updates_async(&self) -> Option<UpdateInfo> {
         info!(
-            "Checking for updates: current={}, manifest_url='{}'",
+            "Checking for updates (async): current={}, manifest_url='{}'",
             self.current_version, self.update_manifest_url
         );
 
-        // Perform a blocking HTTP GET to fetch the release manifest JSON.
-        // The manifest is expected to contain fields: version, download_url, sha256_hash, release_notes.
-        // This implementation uses `reqwest::blocking` to keep the API sync.
-        match reqwest::blocking::get(&self.update_manifest_url) {
-            Ok(resp) => {
-                if let Ok(text) = resp.text() {
-                    #[derive(serde::Deserialize)]
-                    struct Manifest {
-                        version: String,
-                        download_url: String,
-                        sha256_hash: String,
-                        release_notes: String,
-                    }
-                    match serde_json::from_str::<Manifest>(&text) {
-                        Ok(manifest) => {
-                            if self.is_newer_version(&manifest.version) {
-                                info!("Update available: {}", manifest.version);
-                                return Some(UpdateInfo {
-                                    version: manifest.version,
-                                    download_url: manifest.download_url,
-                                    sha256_hash: manifest.sha256_hash,
-                                    release_notes: manifest.release_notes,
-                                });
-                            } else {
-                                info!("No newer version found.");
-                                return None;
-                            }
-                        }
-                        Err(e) => {
-                            warn!("Failed to parse update manifest JSON: {}", e);
-                            return None;
-                        }
-                    }
-                } else {
-                    warn!("Failed to read response body from update manifest URL.");
-                    return None;
-                }
-            }
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .ok()?;
+
+        let resp = match client.get(&self.update_manifest_url).send().await {
+            Ok(r) => r,
             Err(e) => {
                 warn!("Network error while checking for updates: {}", e);
                 return None;
             }
+        };
+
+        if !resp.status().is_success() {
+            warn!("Update manifest HTTP error: {}", resp.status());
+            return None;
+        }
+
+        let text = match resp.text().await {
+            Ok(t) => t,
+            Err(e) => {
+                warn!("Failed to read response body from update manifest URL: {}", e);
+                return None;
+            }
+        };
+
+        self.parse_manifest_if_newer(&text)
+    }
+
+    fn parse_manifest_if_newer(&self, text: &str) -> Option<UpdateInfo> {
+        #[derive(serde::Deserialize)]
+        struct Manifest {
+            version: String,
+            download_url: String,
+            sha256_hash: String,
+            release_notes: String,
+        }
+        match serde_json::from_str::<Manifest>(text) {
+            Ok(manifest) => {
+                if self.is_newer_version(&manifest.version) {
+                    info!("Update available: {}", manifest.version);
+                    Some(UpdateInfo {
+                        version: manifest.version,
+                        download_url: manifest.download_url,
+                        sha256_hash: manifest.sha256_hash,
+                        release_notes: manifest.release_notes,
+                    })
+                } else {
+                    info!("No newer version found.");
+                    None
+                }
+            }
+            Err(e) => {
+                warn!("Failed to parse update manifest JSON: {}", e);
+                None
+            }
         }
     }
 
-    /// Downloads the update package from `update.download_url` into `self.download_dir`,
-    /// verifies its SHA-256 hash against `update.sha256_hash`, and returns the local path.
-    /// If verification fails, the downloaded file is removed and an error is returned.
-    pub fn download_package(&self, update: &UpdateInfo) -> anyhow::Result<PathBuf> {
+    /// Checks for available updates synchronously.
+    /// Safe to call even from within a Tokio runtime (offloads blocking HTTP to a dedicated OS thread).
+    pub fn check_for_updates(&self) -> Option<UpdateInfo> {
+        let url = self.update_manifest_url.clone();
+        let current = self.current_version.clone();
+
+        let do_fetch = move || -> Option<UpdateInfo> {
+            info!("Checking for updates: current={}, manifest_url='{}'", current, url);
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(5))
+                .build()
+                .ok()?;
+            match client.get(&url).send() {
+                Ok(resp) if resp.status().is_success() => {
+                    let text = resp.text().ok()?;
+                    let helper = AutoUpdater::with_manifest_url(&current, &url);
+                    helper.parse_manifest_if_newer(&text)
+                }
+                Ok(resp) => {
+                    warn!("Update manifest HTTP error: {}", resp.status());
+                    None
+                }
+                Err(e) => {
+                    warn!("Network error while checking for updates: {}", e);
+                    None
+                }
+            }
+        };
+
+        if tokio::runtime::Handle::try_current().is_ok() {
+            std::thread::spawn(do_fetch).join().ok().flatten()
+        } else {
+            do_fetch()
+        }
+    }
+
+    /// Downloads an update package asynchronously into a `.tmp` file, verifies its SHA-256 hash,
+    /// and atomically renames it into place. Removes the temp file on any error or hash mismatch.
+    pub async fn download_package_async(&self, update: &UpdateInfo) -> anyhow::Result<PathBuf> {
+        if !Self::is_valid_sha256_hex(&update.sha256_hash) {
+            return Err(anyhow::anyhow!(
+                "Invalid expected SHA-256 hash format (must be 64 hex characters)"
+            ));
+        }
+
         std::fs::create_dir_all(&self.download_dir)?;
         let file_name = Path::new(&update.download_url)
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("update.msix");
         let dest_path = self.download_dir.join(format!("{}_{}", update.version, file_name));
+        let tmp_path = self.download_dir.join(format!("{}_{}.tmp", update.version, file_name));
 
-        info!("Downloading update package from '{}' to {:?}", update.download_url, dest_path);
+        info!("Downloading update package (async) from '{}' to {:?}", update.download_url, tmp_path);
 
-        let mut response = reqwest::blocking::get(&update.download_url)
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(60))
+            .build()?;
+
+        let response = client
+            .get(&update.download_url)
+            .send()
+            .await
             .map_err(|e| anyhow::anyhow!("Failed to download update package: {}", e))?;
 
         if !response.status().is_success() {
             return Err(anyhow::anyhow!("HTTP error downloading update package: {}", response.status()));
         }
 
-        let mut file = std::fs::File::create(&dest_path)?;
-        std::io::copy(&mut response, &mut file)?;
-        drop(file);
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| anyhow::anyhow!("Failed to read update package body: {}", e))?;
 
-        if !Self::verify_package_integrity(&dest_path, &update.sha256_hash) {
-            let _ = std::fs::remove_file(&dest_path);
+        std::fs::write(&tmp_path, &bytes)?;
+
+        if !Self::verify_package_integrity(&tmp_path, &update.sha256_hash) {
+            let _ = std::fs::remove_file(&tmp_path);
             return Err(anyhow::anyhow!("Integrity check failed: package hash mismatch"));
         }
 
+        std::fs::rename(&tmp_path, &dest_path)?;
         info!("Update package successfully downloaded and verified at {:?}", dest_path);
         Ok(dest_path)
     }
 
-    /// Verifies a downloaded package by checking it exists and has non-zero size.
-    /// Full verification requires SHA-256 hash comparison against manifest-declared hash.
-    pub fn verify_package_integrity(package_path: &Path, _expected_sha256: &str) -> bool {
+    /// Downloads the update package synchronously into a `.tmp` file, verifies its SHA-256 hash,
+    /// and atomically renames it into place. Safe to call even from inside a Tokio runtime.
+    pub fn download_package(&self, update: &UpdateInfo) -> anyhow::Result<PathBuf> {
+        if !Self::is_valid_sha256_hex(&update.sha256_hash) {
+            return Err(anyhow::anyhow!(
+                "Invalid expected SHA-256 hash format (must be 64 hex characters)"
+            ));
+        }
+
+        let download_dir = self.download_dir.clone();
+        let update_cloned = update.clone();
+
+        let do_download = move || -> anyhow::Result<PathBuf> {
+            std::fs::create_dir_all(&download_dir)?;
+            let file_name = Path::new(&update_cloned.download_url)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("update.msix");
+            let dest_path = download_dir.join(format!("{}_{}", update_cloned.version, file_name));
+            let tmp_path = download_dir.join(format!("{}_{}.tmp", update_cloned.version, file_name));
+
+            info!("Downloading update package from '{}' to {:?}", update_cloned.download_url, tmp_path);
+
+            let client = reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(60))
+                .build()?;
+
+            let mut response = client
+                .get(&update_cloned.download_url)
+                .send()
+                .map_err(|e| anyhow::anyhow!("Failed to download update package: {}", e))?;
+
+            if !response.status().is_success() {
+                return Err(anyhow::anyhow!("HTTP error downloading update package: {}", response.status()));
+            }
+
+            let mut file = std::fs::File::create(&tmp_path)?;
+            std::io::copy(&mut response, &mut file)?;
+            drop(file);
+
+            if !Self::verify_package_integrity(&tmp_path, &update_cloned.sha256_hash) {
+                let _ = std::fs::remove_file(&tmp_path);
+                return Err(anyhow::anyhow!("Integrity check failed: package hash mismatch"));
+            }
+
+            std::fs::rename(&tmp_path, &dest_path)?;
+            info!("Update package successfully downloaded and verified at {:?}", dest_path);
+            Ok(dest_path)
+        };
+
+        if tokio::runtime::Handle::try_current().is_ok() {
+            std::thread::spawn(do_download)
+                .join()
+                .map_err(|_| anyhow::anyhow!("Auto-updater download thread panicked"))?
+        } else {
+            do_download()
+        }
+    }
+
+    fn is_valid_sha256_hex(hash: &str) -> bool {
+        hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit())
+    }
+
+    /// Verifies a downloaded package exists, is non-empty, and matches a valid 64-char SHA-256 hex digest.
+    pub fn verify_package_integrity(package_path: &Path, expected_sha256: &str) -> bool {
+        if !Self::is_valid_sha256_hex(expected_sha256) {
+            warn!("Package verification failed: expected SHA-256 is empty or malformed");
+            return false;
+        }
         if !package_path.exists() {
             warn!("Package verification failed: file does not exist at {:?}", package_path);
             return false;
@@ -160,7 +289,6 @@ impl AutoUpdater {
                     "Package file verified: {:?} ({} bytes). Performing SHA-256 hash verification...",
                     package_path, meta.len()
                 );
-                // Compute SHA-256 of the file contents and compare with the expected hash.
                 use sha2::{Digest, Sha256};
                 let mut file = match std::fs::File::open(package_path) {
                     Ok(f) => f,
@@ -173,11 +301,11 @@ impl AutoUpdater {
                 if std::io::copy(&mut file, &mut hasher).is_ok() {
                     let result = hasher.finalize();
                     let computed_hash = format!("{:x}", result);
-                    if computed_hash.eq_ignore_ascii_case(_expected_sha256) {
+                    if computed_hash.eq_ignore_ascii_case(expected_sha256) {
                         info!("Package hash verified successfully.");
                         true
                     } else {
-                        warn!("Package hash mismatch. Expected {}, got {}.", _expected_sha256, computed_hash);
+                        warn!("Package hash mismatch. Expected {}, got {}.", expected_sha256, computed_hash);
                         false
                     }
                 } else {
@@ -295,10 +423,36 @@ mod tests {
         let update_info = UpdateInfo {
             version: "0.7.0".to_string(),
             download_url: "http://127.0.0.1:9/nonexistent.msix".to_string(),
-            sha256_hash: "abcd".to_string(),
+            sha256_hash: "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
             release_notes: "notes".to_string(),
         };
         let result = updater.download_package(&update_info);
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_auto_updater_async_safe_inside_tokio_runtime() {
+        let updater = AutoUpdater::with_manifest_url("0.7.0", "http://127.0.0.1:9/manifest.json");
+        assert_eq!(updater.check_for_updates_async().await, None);
+    }
+
+    #[test]
+    fn test_auto_updater_rejects_empty_and_malformed_sha256() {
+        use std::io::Write;
+        let temp_dir = std::env::temp_dir().join("aether_test_update_bad_sha");
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let test_file = temp_dir.join("pkg.bin");
+        let mut f = std::fs::File::create(&test_file).unwrap();
+        f.write_all(b"payload").unwrap();
+        drop(f);
+
+        assert!(!AutoUpdater::verify_package_integrity(&test_file, ""));
+        assert!(!AutoUpdater::verify_package_integrity(&test_file, "abcd1234"));
+        assert!(!AutoUpdater::verify_package_integrity(
+            &test_file,
+            "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+        ));
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

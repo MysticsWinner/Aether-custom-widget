@@ -22,18 +22,18 @@ public class AiComposerViewModelTests
     [TestMethod]
     public async Task Test_AiComposerViewModel_Synthesize_GeneratesDetails()
     {
-        _viewModel.PromptInput = "Futuristic Cyberpunk Neon Workstation";
+        _viewModel.PromptInput = "Compact low-distraction Focus Clock and Quick Notes setup";
         await _viewModel.SynthesizeCommand.ExecuteAsync(null);
 
         Assert.IsTrue(_viewModel.IsDetailsVisible, "Details panel should be visible after synthesis.");
-        Assert.IsTrue(_viewModel.ThemeText.Contains("cyberpunk"), "ThemeText should contain cyberpunk keyword.");
-        Assert.IsTrue(_viewModel.MaterialText.Contains("Glass"), "MaterialText should specify Glass material.");
+        Assert.IsTrue(_viewModel.ThemeText.Contains("theme.default"), "ThemeText should use clean neutral theme.default.");
+        Assert.IsTrue(_viewModel.MaterialText.Contains("Solid"), "Compact focus setup should select Solid material.");
     }
 
     [TestMethod]
     public void Test_AiComposerViewModel_SelectPresetPrompt_TriggersSynthesis()
     {
-        _viewModel.SelectPresetPrompt("Minimalist battery saver clock setup");
-        Assert.AreEqual("Minimalist battery saver clock setup", _viewModel.PromptInput);
+        _viewModel.SelectPresetPrompt("Balanced workstation with System Pulse Telemetry and Focus Clock");
+        Assert.AreEqual("Balanced workstation with System Pulse Telemetry and Focus Clock", _viewModel.PromptInput);
     }
 }

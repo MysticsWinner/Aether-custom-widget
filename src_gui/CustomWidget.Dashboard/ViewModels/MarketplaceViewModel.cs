@@ -120,8 +120,13 @@ public partial class MarketplaceViewModel : ObservableObject
                             }
 
                             var version = item.TryGetProperty("version", out var verEl) ? verEl.GetString() ?? "1.0.0" : "1.0.0";
-                            var author = item.TryGetProperty("author", out var authEl) ? authEl.GetString() ?? "Aether Community" : "Aether Community";
-                            var category = item.TryGetProperty("category", out var catEl) ? catEl.GetString() ?? "Utilities" : "Utilities";
+                            var author = item.TryGetProperty("author", out var authEl) ? authEl.GetString() ?? "Aether Platform" : "Aether Platform";
+                            var defaultCategory = id.Contains("pulse", StringComparison.OrdinalIgnoreCase)
+                                ? "Monitoring"
+                                : id.Contains("clock", StringComparison.OrdinalIgnoreCase)
+                                    ? "Productivity"
+                                    : "Utilities";
+                            var category = item.TryGetProperty("category", out var catEl) ? catEl.GetString() ?? defaultCategory : defaultCategory;
                             var description = item.TryGetProperty("description", out var descEl) ? descEl.GetString() ?? "" : "";
 
                             double rating = 4.8;
@@ -193,12 +198,9 @@ public partial class MarketplaceViewModel : ObservableObject
             {
                 var bundledCatalog = new List<MarketplacePackageItem>
                 {
-                    new() { Id = "com.aether.system-monitor", Name = "Cyberpunk Performance Matrix", Version = "1.4.0", Author = "Aether Core Team", Category = "Monitoring", Rating = 4.9, Downloads = 14200, IsSignatureVerified = true, Capabilities = "SystemInfo, DirectComposition", Description = "Futuristic glowing neon hardware monitor widget with CPU, GPU, RAM, and thermals.", IsInstalled = true },
-                    new() { Id = "com.aether.weather-radar", Name = "Aero Weather Radar HD", Version = "2.1.0", Author = "MeteoLab Studio", Category = "Utilities", Rating = 4.8, Downloads = 9850, IsSignatureVerified = true, Capabilities = "Network, Geolocation", Description = "Live doppler radar, temperature timeline, and precipitation forecasts with blur effects.", IsInstalled = false },
-                    new() { Id = "com.aether.audio-visualizer", Name = "Spectra Audio Visualizer", Version = "1.0.2", Author = "SoundCraft", Category = "Media", Rating = 4.7, Downloads = 8300, IsSignatureVerified = true, Capabilities = "WASAPI Audio Loopback", Description = "144Hz high-fps desktop spectrum analyzer responding live to system audio playback.", IsInstalled = false },
-                    new() { Id = "com.aether.network-hud", Name = "Bandwidth HUD Pro", Version = "0.9.5", Author = "Aether Core Team", Category = "Monitoring", Rating = 4.6, Downloads = 6100, IsSignatureVerified = true, Capabilities = "NetworkMetrics", Description = "Ultra-compact network upload/download speed ticker with latency ping indicators.", IsInstalled = true },
-                    new() { Id = "com.aether.clock-glass", Name = "Mica Digital Clock & Date", Version = "3.0.1", Author = "Fluent Design Works", Category = "Clock", Rating = 4.9, Downloads = 22400, IsSignatureVerified = true, Capabilities = "DisplayTarget", Description = "Sleek Windows 11 Mica backdrop digital clock with custom typography and accent color sync.", IsInstalled = false },
-                    new() { Id = "com.aether.ai-prompt-box", Name = "AI Quick Desktop Companion", Version = "1.1.0", Author = "AI Labs", Category = "Productivity", Rating = 4.8, Downloads = 5300, IsSignatureVerified = true, Capabilities = "AI Engine Pipeline", Description = "Natural language desktop assistant for instant workflow automation and layout synthesis.", IsInstalled = false }
+                    new() { Id = "aether.plugin.system_pulse", Name = "System Pulse Telemetry", Version = "1.0.0", Author = "Aether Platform", Category = "Monitoring", Rating = 4.9, Downloads = 1200, IsSignatureVerified = true, Capabilities = "telemetry.read, direct2d.render", Description = "Live CPU, GPU, RAM, and network pulse monitor with configurable alert thresholds.", IsInstalled = true },
+                    new() { Id = "aether.plugin.focus_clock", Name = "Focus Clock & Pomodoro", Version = "1.0.0", Author = "Aether Platform", Category = "Productivity", Rating = 4.8, Downloads = 980, IsSignatureVerified = true, Capabilities = "clock.read, settings.persist", Description = "Real-time UTC wall clock and interactive Pomodoro work/break timer.", IsInstalled = true },
+                    new() { Id = "aether.plugin.quick_notes", Name = "Quick Notes & Command Pad", Version = "1.0.0", Author = "Aether Platform", Category = "Utilities", Rating = 4.9, Downloads = 860, IsSignatureVerified = true, Capabilities = "settings.persist, clipboard.read", Description = "Pinned checklist and command scratchpad persisted atomically via FileSettingsStore.", IsInstalled = true }
                 };
 
                 _allPackages.Clear();
@@ -258,7 +260,13 @@ public partial class MarketplaceViewModel : ObservableObject
             // Execute real install via IPC when connected
             if (_ipc != null)
             {
-                var manifestPath = $"packages/{package.Id}/widget.toml";
+                var manifestPath = package.Id.Contains("pulse", StringComparison.OrdinalIgnoreCase)
+                    ? "crates/system_pulse_widget/widget.toml"
+                    : package.Id.Contains("clock", StringComparison.OrdinalIgnoreCase)
+                        ? "crates/focus_clock_widget/widget.toml"
+                        : package.Id.Contains("notes", StringComparison.OrdinalIgnoreCase)
+                            ? "crates/quick_notes_widget/widget.toml"
+                            : $"crates/{package.Id}/widget.toml";
                 var res = await _ipc.LoadWidgetAsync(manifestPath);
                 DashboardLogger.Info(LogSource, $"Package install IPC load result for '{package.Id}': {res}");
             }

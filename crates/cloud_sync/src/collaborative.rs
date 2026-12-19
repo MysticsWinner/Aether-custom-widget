@@ -284,7 +284,7 @@ mod tests {
 
         alice.update_local_layout(
             LayoutEntity {
-                layout_id: "perf_monitor_widget".to_string(),
+                layout_id: "aether.plugin.system_pulse".to_string(),
                 display_id: "PRIMARY".to_string(),
                 bounds_x: 120.0,
                 bounds_y: 80.0,
@@ -296,7 +296,7 @@ mod tests {
 
         bob.update_local_layout(
             LayoutEntity {
-                layout_id: "perf_monitor_widget".to_string(),
+                layout_id: "aether.plugin.system_pulse".to_string(),
                 display_id: "PRIMARY".to_string(),
                 bounds_x: 640.0,
                 bounds_y: 320.0,
@@ -314,8 +314,8 @@ mod tests {
         }
 
         // Both peers must converge to the exact same coordinates (Bob's t=2000 wins LWW tie-break)
-        let alice_pos = alice.get_layout("perf_monitor_widget").unwrap();
-        let bob_pos = bob.get_layout("perf_monitor_widget").unwrap();
+        let alice_pos = alice.get_layout("aether.plugin.system_pulse").unwrap();
+        let bob_pos = bob.get_layout("aether.plugin.system_pulse").unwrap();
         assert_eq!(alice_pos, bob_pos);
         assert_eq!(alice_pos.bounds_x, 640.0);
         assert_eq!(alice_pos.bounds_y, 320.0);
@@ -325,7 +325,7 @@ mod tests {
             display_name: "Bob".to_string(),
             cursor_x: 650.0,
             cursor_y: 330.0,
-            selected_widget_id: Some("perf_monitor_widget".to_string()),
+            selected_widget_id: Some("aether.plugin.system_pulse".to_string()),
             last_heartbeat_ms: 2050,
         }));
         assert_eq!(alice.active_peers(), 1);
@@ -345,7 +345,7 @@ mod tests {
 
         ws_host.update_local_layout(
             LayoutEntity {
-                layout_id: "weather_widget".to_string(),
+                layout_id: "aether.plugin.focus_clock".to_string(),
                 display_id: "PRIMARY".to_string(),
                 bounds_x: 420.0,
                 bounds_y: 180.0,
@@ -361,11 +361,11 @@ mod tests {
         assert_eq!(hub.relayed_frame_count(), 1);
 
         assert_eq!(
-            ws_client1.get_layout("weather_widget").unwrap().bounds_x,
+            ws_client1.get_layout("aether.plugin.focus_clock").unwrap().bounds_x,
             420.0
         );
         assert_eq!(
-            ws_client2.get_layout("weather_widget").unwrap().bounds_y,
+            ws_client2.get_layout("aether.plugin.focus_clock").unwrap().bounds_y,
             180.0
         );
     }
@@ -386,7 +386,7 @@ mod tests {
                 display_name: "Network Peer A".to_string(),
                 cursor_x: 250.0,
                 cursor_y: 180.0,
-                selected_widget_id: Some("dock_launcher".to_string()),
+                selected_widget_id: Some("aether.plugin.quick_notes".to_string()),
                 last_heartbeat_ms: 123456,
             }),
         };

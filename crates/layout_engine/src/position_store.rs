@@ -158,18 +158,18 @@ mod tests {
     #[test]
     fn test_position_store_set_get() {
         let store = WidgetPositionStore::in_memory();
-        assert_eq!(store.get_position("perf_monitor_widget"), None);
+        assert_eq!(store.get_position("aether.plugin.system_pulse"), None);
 
-        store.set_position("perf_monitor_widget", 400, 200).unwrap();
-        assert_eq!(store.get_position("perf_monitor_widget"), Some((400, 200)));
-        assert!(!store.is_locked("perf_monitor_widget"));
+        store.set_position("aether.plugin.system_pulse", 400, 200).unwrap();
+        assert_eq!(store.get_position("aether.plugin.system_pulse"), Some((400, 200)));
+        assert!(!store.is_locked("aether.plugin.system_pulse"));
 
-        store.set_locked("perf_monitor_widget", true).unwrap();
-        assert!(store.is_locked("perf_monitor_widget"));
+        store.set_locked("aether.plugin.system_pulse", true).unwrap();
+        assert!(store.is_locked("aether.plugin.system_pulse"));
 
-        let toggled = store.toggle_locked("perf_monitor_widget");
+        let toggled = store.toggle_locked("aether.plugin.system_pulse");
         assert!(!toggled);
-        assert!(!store.is_locked("perf_monitor_widget"));
+        assert!(!store.is_locked("aether.plugin.system_pulse"));
     }
 
     #[test]

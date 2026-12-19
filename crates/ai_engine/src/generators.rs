@@ -29,26 +29,21 @@ impl ThemeGenerator {
         let mut schema = ThemeSchema::default();
         schema.metadata.name = format!("AI Generated Theme ({})", prompt);
 
-        if prompt.contains("cyberpunk") || prompt.contains("neon") {
+        let lower = prompt.to_lowercase();
+        if lower.contains("light") {
             schema
                 .colors
-                .insert("theme.accent".to_string(), "#FF007F".to_string());
+                .insert("theme.background".to_string(), "#F5F5F5E6".to_string());
             schema
                 .colors
-                .insert("theme.background".to_string(), "#0D0221E6".to_string());
+                .insert("theme.text_primary".to_string(), "#0F0F0F".to_string());
+        } else if lower.contains("dark") {
             schema
                 .colors
-                .insert("theme.text_primary".to_string(), "#00F5D4".to_string());
-        } else if prompt.contains("forest") || prompt.contains("green") {
+                .insert("theme.background".to_string(), "#1E1E1EE6".to_string());
             schema
                 .colors
-                .insert("theme.accent".to_string(), "#2E7D32".to_string());
-            schema
-                .colors
-                .insert("theme.background".to_string(), "#1B2E1BE6".to_string());
-            schema
-                .colors
-                .insert("theme.text_primary".to_string(), "#A5D6A7".to_string());
+                .insert("theme.text_primary".to_string(), "#FFFFFF".to_string());
         }
 
         // Validate JSON serialization
@@ -121,8 +116,8 @@ mod tests {
         assert_eq!(h, 600.0);
 
         // Theme
-        let theme = ThemeGenerator::generate_theme("cyberpunk neon").unwrap();
-        assert_eq!(theme.colors.get("theme.accent").unwrap(), "#FF007F");
+        let theme = ThemeGenerator::generate_theme("light neutral workstation").unwrap();
+        assert_eq!(theme.colors.get("theme.background").unwrap(), "#F5F5F5E6");
 
         // Widget
         let widget = WidgetGenerator::generate_widget("CPU monitor").unwrap();

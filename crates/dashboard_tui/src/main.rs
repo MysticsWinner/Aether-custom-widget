@@ -426,7 +426,7 @@ mod tests {
             "memory_free_mb": 24576.0,
             "net_recv_bytes_per_sec": 2097152,
             "net_sent_bytes_per_sec": 4096,
-            "active_widgets": ["perf_monitor_widget"],
+            "active_widgets": ["aether.plugin.system_pulse", "aether.plugin.focus_clock", "aether.plugin.quick_notes"],
             "engine_version": "0.7.0"
         }"#;
         let parsed: StatusResponse = serde_json::from_str(json).unwrap();

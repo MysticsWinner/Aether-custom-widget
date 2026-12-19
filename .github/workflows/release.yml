@@ -10,10 +10,11 @@ permissions:
   contents: write
 
 jobs:
-  publish_release:
-    name: Build & Publish Release Packages
+  build_release:
+    name: Build & Package Release (${{ matrix.target }})
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         target: [x86_64-pc-windows-msvc, aarch64-pc-windows-msvc]
 
@@ -27,6 +28,10 @@ jobs:
           targets: ${{ matrix.target }}
           components: clippy, rustfmt
 
+      - name: Run Rust Tests (x86_64)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: cargo test --workspace -- --test-threads=1
+
       - name: Build Workspace Release Binaries
         run: cargo build --workspace --release --target ${{ matrix.target }}
 
@@ -34,13 +39,13 @@ jobs:
         shell: pwsh
         run: |
           $TargetName = "${{ matrix.target }}"
-          $OutDir = "aether-v0.7.0-$TargetName"
-          New-Item -ItemType Directory -Path $OutDir -Force
-          if (Test-Path "README.md") {
-            Copy-Item -Path "README.md" -Destination $OutDir
-          }
-          if (Test-Path "AETHER_MASTER_REPORT.md") {
-            Copy-Item -Path "AETHER_MASTER_REPORT.md" -Destination $OutDir
+          $Version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "v0.7.0" }
+          $OutDir = "aether-$Version-$TargetName"
+          New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+          foreach ($doc in @("README.md", "LICENSE", "SECURITY.md", "AETHER_MASTER_REPORT.md")) {
+            if (Test-Path $doc) {
+              Copy-Item -Path $doc -Destination $OutDir
+            }
           }
           if (Test-Path "target/$TargetName/release/*.exe") {
             Copy-Item -Path "target/$TargetName/release/*.exe" -Destination $OutDir
@@ -48,17 +53,35 @@ jobs:
           if (Test-Path "target/$TargetName/release/*.dll") {
             Copy-Item -Path "target/$TargetName/release/*.dll" -Destination $OutDir
           }
+          New-Item -ItemType Directory -Path "release-assets" -Force | Out-Null
+          Compress-Archive -Path "$OutDir\*" -DestinationPath "release-assets/$OutDir.zip" -Force
           if (Test-Path "target/$TargetName/release/AetherSetup.exe") {
-            Copy-Item -Path "target/$TargetName/release/AetherSetup.exe" -Destination "AetherSetup-$TargetName.exe"
+            Copy-Item -Path "target/$TargetName/release/AetherSetup.exe" -Destination "release-assets/AetherSetup-$TargetName.exe"
           }
-          Compress-Archive -Path "$OutDir\*" -DestinationPath "$OutDir.zip" -Force
+
+      - name: Upload Release Staging Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ matrix.target }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish_release:
+    name: Publish GitHub Release
+    needs: build_release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Staged Release Assets
+        uses: actions/download-artifact@v4
+        with:
+          path: staged-assets
+          pattern: release-assets-*
+          merge-multiple: true
 
       - name: Upload Release Assets
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
         with:
-          files: |
-            aether-v0.7.0-${{ matrix.target }}.zip
-            AetherSetup-${{ matrix.target }}.exe
+          files: staged-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -318,7 +318,7 @@ mod tests {
 
         // 1. Publish replayable events
         bus.publish(CoreEvent::SystemStateChanged { state: "Running".to_string() }).unwrap();
-        bus.publish(CoreEvent::ThemeChanged { theme_name: "cyberpunk_neon".to_string() }).unwrap();
+        bus.publish(CoreEvent::ThemeChanged { theme_name: "theme.default".to_string() }).unwrap();
         bus.publish(CoreEvent::ProfileChanged { profile_name: "Gaming".to_string() }).unwrap();
 
         // 2. Publish ephemeral event (should NOT be added to replay buffer)
@@ -326,7 +326,7 @@ mod tests {
 
         assert_eq!(bus.current_sequence(), 3);
         assert_eq!(bus.current_system_state().await, "Running");
-        assert_eq!(bus.current_theme().await, Some("cyberpunk_neon".to_string()));
+        assert_eq!(bus.current_theme().await, Some("theme.default".to_string()));
         assert_eq!(bus.current_profile().await, Some("Gaming".to_string()));
 
         // 3. Replay from sequence 1 (should return events 2 and 3 continuously)
@@ -334,7 +334,7 @@ mod tests {
             ReplayResult::Continuous(replayed) => {
                 assert_eq!(replayed.len(), 2);
                 assert_eq!(replayed[0].sequence, 2);
-                assert_eq!(replayed[0].event, CoreEvent::ThemeChanged { theme_name: "cyberpunk_neon".to_string() });
+                assert_eq!(replayed[0].event, CoreEvent::ThemeChanged { theme_name: "theme.default".to_string() });
                 assert_eq!(replayed[1].sequence, 3);
                 assert_eq!(replayed[1].event, CoreEvent::ProfileChanged { profile_name: "Gaming".to_string() });
             }

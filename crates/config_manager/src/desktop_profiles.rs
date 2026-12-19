@@ -44,10 +44,14 @@ impl Default for DesktopProfile {
             id: "profile.work.default".to_string(),
             name: "Work Profile".to_string(),
             profile_type: ProfileType::Work,
-            theme_id: "theme.default.dark".to_string(),
+            theme_id: "theme.default".to_string(),
             target_fps: 30,
             enable_materials: true,
-            active_widgets: vec!["perf_monitor_widget".to_string()],
+            active_widgets: vec![
+                "aether.plugin.system_pulse".to_string(),
+                "aether.plugin.focus_clock".to_string(),
+                "aether.plugin.quick_notes".to_string(),
+            ],
             position_overrides: HashMap::new(),
             auto_switch_rule: None,
         }

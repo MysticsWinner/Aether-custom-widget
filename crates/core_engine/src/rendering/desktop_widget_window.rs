@@ -160,7 +160,7 @@ fn run_desktop_window_loop(
             match msg {
                 WM_NCHITTEST => {
                     if let Some(store) = pos_store_ref {
-                        if !store.is_locked("perf_monitor_widget") {
+                        if !store.is_locked("aether.plugin.system_pulse") {
                             return LRESULT(HTCAPTION as isize);
                         }
                     }
@@ -178,7 +178,7 @@ fn run_desktop_window_loop(
                     let mut rect = RECT::default();
                     if GetWindowRect(hwnd, &mut rect).is_ok() {
                         if let Some(store) = pos_store_ref {
-                            let _ = store.set_position("perf_monitor_widget", rect.left, rect.top);
+                            let _ = store.set_position("aether.plugin.system_pulse", rect.left, rect.top);
                             info!(
                                 "[DesktopWidgetWindow] Drag position updated and saved: ({}, {})",
                                 rect.left, rect.top
@@ -204,7 +204,7 @@ fn run_desktop_window_loop(
         let width = 340;
         let height = 250;
 
-        let (x, y) = if let Some((saved_x, saved_y)) = pos_store.get_position("perf_monitor_widget") {
+        let (x, y) = if let Some((saved_x, saved_y)) = pos_store.get_position("aether.plugin.system_pulse") {
             (saved_x, saved_y)
         } else {
             let screen_width = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
@@ -219,7 +219,7 @@ fn run_desktop_window_loop(
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class_name,
-            w!("Aether Desktop Performance Monitor"),
+            w!("Aether Desktop Overlay"),
             WS_POPUP,
             x,
             y,
@@ -272,12 +272,11 @@ fn run_desktop_window_loop(
                 };
 
                 let active_ids = registry.lock().map(|r| r.clone()).unwrap_or_default();
-                let has_perf = active_ids.iter().any(|id| id.contains("perf_monitor"));
-                let has_weather = active_ids.iter().any(|id| id.contains("weather"));
-                let has_net = active_ids.iter().any(|id| id.contains("network_monitor"));
-                let has_ai = active_ids.iter().any(|id| id.contains("ai_assistant"));
+                let has_pulse = active_ids.iter().any(|id| id.contains("system_pulse") || id.contains("system-pulse"));
+                let has_clock = active_ids.iter().any(|id| id.contains("focus_clock") || id.contains("focus-clock"));
+                let has_notes = active_ids.iter().any(|id| id.contains("quick_notes") || id.contains("quick-notes"));
 
-                let card_count = (has_perf as i32) + (has_weather as i32) + (has_net as i32) + (has_ai as i32);
+                let card_count = (has_pulse as i32) + (has_clock as i32) + (has_notes as i32);
                 let dynamic_height = if card_count == 0 { 110 } else { card_count * 210 + 20 };
 
                 let snap = cache.get_snapshot();
@@ -343,11 +342,11 @@ fn run_desktop_window_loop(
                     windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut sub.encode_utf16().collect::<Vec<u16>>(), &mut r_sub, windows::Win32::Graphics::Gdi::DT_TOP);
                 }
 
-                // 1. Performance Monitor Card
-                if has_perf {
+                // 1. System Pulse Telemetry Card
+                if has_pulse {
                     SetTextColor(mem_dc, COLORREF(0x00F5D400)); // Cyan in GDI BGR
-                    let lock_indicator = if pos_store.is_locked("perf_monitor_widget") { " [LOCKED]" } else { " [DRAG TO MOVE]" };
-                    let title = format!("AETHER PERFORMANCE MONITOR{}", lock_indicator);
+                    let lock_indicator = if pos_store.is_locked("aether.plugin.system_pulse") { " [LOCKED]" } else { " [DRAG TO MOVE]" };
+                    let title = format!("AETHER SYSTEM PULSE{}", lock_indicator);
                     let mut r_title = RECT { left: 16, top: cur_y_offset, right: width - 16, bottom: cur_y_offset + 20 };
                     windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut title.encode_utf16().collect::<Vec<u16>>(), &mut r_title, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
 
@@ -397,74 +396,54 @@ fn run_desktop_window_loop(
                     cur_y_offset += 190;
                 }
 
-                // 2. Weather Widget Card
-                if has_weather {
-                    SelectObject(mem_dc, hfont);
-                    SetTextColor(mem_dc, COLORREF(0x000B9EF5)); // Amber in GDI BGR
-                    let title = "AETHER WEATHER MONITOR".to_string();
-                    let mut r_title = RECT { left: 16, top: cur_y_offset, right: width - 16, bottom: cur_y_offset + 20 };
-                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut title.encode_utf16().collect::<Vec<u16>>(), &mut r_title, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
-
-                    SelectObject(mem_dc, sub_font);
-                    SetTextColor(mem_dc, COLORREF(0x00FFFFFF));
-
-                    let temp_str = "Location: Seattle, WA • Temp: 23.5°C (74°F) Sunny".to_string();
-                    let mut r_temp = RECT { left: 16, top: cur_y_offset + 24, right: width - 16, bottom: cur_y_offset + 40 };
-                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut temp_str.encode_utf16().collect::<Vec<u16>>(), &mut r_temp, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
-
-                    let env_str = "Humidity: 62% • Wind: 12 km/h NW • UV Index: 4 (Moderate)".to_string();
-                    let mut r_env = RECT { left: 16, top: cur_y_offset + 44, right: width - 16, bottom: cur_y_offset + 60 };
-                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut env_str.encode_utf16().collect::<Vec<u16>>(), &mut r_env, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
-
-                    let bar_w = (width - 32) as i32;
-                    fill_bar_pargb(pixel_slice, width as usize, 16, cur_y_offset + 66, bar_w * 62 / 100, 6, 245, 158, 11, 255);
-
-                    cur_y_offset += 190;
-                }
-
-                // 3. Network Monitor Card
-                if has_net {
+                // 2. Focus Clock & Pomodoro Card
+                if has_clock {
                     SelectObject(mem_dc, hfont);
                     SetTextColor(mem_dc, COLORREF(0x00F6823B)); // Blue in GDI BGR
-                    let title = "AETHER NETWORK MONITOR".to_string();
+                    let title = "FOCUS CLOCK & POMODORO".to_string();
                     let mut r_title = RECT { left: 16, top: cur_y_offset, right: width - 16, bottom: cur_y_offset + 20 };
                     windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut title.encode_utf16().collect::<Vec<u16>>(), &mut r_title, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
 
                     SelectObject(mem_dc, sub_font);
                     SetTextColor(mem_dc, COLORREF(0x00FFFFFF));
 
-                    let rx_str = format!("Download Speed: {:.1} KB/s", snap.net_recv_bytes_per_sec as f32 / 1024.0);
-                    let mut r_rx = RECT { left: 16, top: cur_y_offset + 24, right: width - 16, bottom: cur_y_offset + 40 };
-                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut rx_str.encode_utf16().collect::<Vec<u16>>(), &mut r_rx, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
+                    let secs = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs() % 86_400)
+                        .unwrap_or(0);
+                    let time_str = format!(
+                        "UTC Clock: {:02}:{:02}:{:02} • Focus Timer Ready (25:00)",
+                        secs / 3600,
+                        (secs % 3600) / 60,
+                        secs % 60
+                    );
+                    let mut r_time = RECT { left: 16, top: cur_y_offset + 24, right: width - 16, bottom: cur_y_offset + 40 };
+                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut time_str.encode_utf16().collect::<Vec<u16>>(), &mut r_time, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
 
-                    let tx_str = format!("Upload Speed: {:.1} KB/s", snap.net_sent_bytes_per_sec as f32 / 1024.0);
-                    let mut r_tx = RECT { left: 16, top: cur_y_offset + 44, right: width - 16, bottom: cur_y_offset + 60 };
-                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut tx_str.encode_utf16().collect::<Vec<u16>>(), &mut r_tx, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
-
-                    let net_bar_w = ((width - 32) as f32 * ((snap.net_recv_bytes_per_sec as f32 / 102400.0).clamp(0.05, 1.0))) as i32;
-                    fill_bar_pargb(pixel_slice, width as usize, 16, cur_y_offset + 66, net_bar_w, 6, 59, 130, 246, 255);
+                    let bar_w = (width - 32) as i32;
+                    fill_bar_pargb(pixel_slice, width as usize, 16, cur_y_offset + 56, bar_w, 6, 56, 189, 248, 255);
 
                     cur_y_offset += 190;
                 }
 
-                // 4. AI Assistant Card
-                if has_ai {
+                // 3. Quick Notes & Command Pad Card
+                if has_notes {
                     SelectObject(mem_dc, hfont);
-                    SetTextColor(mem_dc, COLORREF(0x00F65C8B)); // Purple in GDI BGR
-                    let title = "AETHER AI ASSISTANT".to_string();
+                    SetTextColor(mem_dc, COLORREF(0x0081B910)); // Mint/Emerald in GDI BGR
+                    let title = "QUICK NOTES & COMMAND PAD".to_string();
                     let mut r_title = RECT { left: 16, top: cur_y_offset, right: width - 16, bottom: cur_y_offset + 20 };
                     windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut title.encode_utf16().collect::<Vec<u16>>(), &mut r_title, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
 
                     SelectObject(mem_dc, sub_font);
                     SetTextColor(mem_dc, COLORREF(0x00FFFFFF));
 
-                    let ai_str = "Status: Workstation Optimized • Desktop Profile: Coding".to_string();
-                    let mut r_ai = RECT { left: 16, top: cur_y_offset + 24, right: width - 16, bottom: cur_y_offset + 40 };
-                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut ai_str.encode_utf16().collect::<Vec<u16>>(), &mut r_ai, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
+                    let note1 = "[*] Review workstation telemetry alerts".to_string();
+                    let mut r_note1 = RECT { left: 16, top: cur_y_offset + 24, right: width - 16, bottom: cur_y_offset + 40 };
+                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut note1.encode_utf16().collect::<Vec<u16>>(), &mut r_note1, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
 
-                    let rec_str = "AI Recommendation: Zero telemetry bottlenecks. Render loop: 60 FPS.".to_string();
-                    let mut r_rec = RECT { left: 16, top: cur_y_offset + 44, right: width - 16, bottom: cur_y_offset + 60 };
-                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut rec_str.encode_utf16().collect::<Vec<u16>>(), &mut r_rec, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
+                    let note2 = "[ ] Atomic FileSettingsStore persistence active".to_string();
+                    let mut r_note2 = RECT { left: 16, top: cur_y_offset + 44, right: width - 16, bottom: cur_y_offset + 60 };
+                    windows::Win32::Graphics::Gdi::DrawTextW(mem_dc, &mut note2.encode_utf16().collect::<Vec<u16>>(), &mut r_note2, windows::Win32::Graphics::Gdi::DT_SINGLELINE);
                 }
 
                 // FIX FOR HALOING & BLURRY TEXT ON NON-BLACK WALLPAPERS:
@@ -646,15 +625,15 @@ mod tests {
         assert!(!new_state);
         assert!(!window.is_visible());
 
-        assert_eq!(window.position_store().get_position("perf_monitor_widget"), None);
-        window.set_position("perf_monitor_widget", 300, 150).unwrap();
-        assert_eq!(window.position_store().get_position("perf_monitor_widget"), Some((300, 150)));
+        assert_eq!(window.position_store().get_position("aether.plugin.system_pulse"), None);
+        window.set_position("aether.plugin.system_pulse", 300, 150).unwrap();
+        assert_eq!(window.position_store().get_position("aether.plugin.system_pulse"), Some((300, 150)));
 
-        assert!(!window.is_locked("perf_monitor_widget"));
-        window.set_locked("perf_monitor_widget", true).unwrap();
-        assert!(window.is_locked("perf_monitor_widget"));
-        assert!(!window.toggle_locked("perf_monitor_widget"));
-        assert!(!window.is_locked("perf_monitor_widget"));
+        assert!(!window.is_locked("aether.plugin.system_pulse"));
+        window.set_locked("aether.plugin.system_pulse", true).unwrap();
+        assert!(window.is_locked("aether.plugin.system_pulse"));
+        assert!(!window.toggle_locked("aether.plugin.system_pulse"));
+        assert!(!window.is_locked("aether.plugin.system_pulse"));
     }
 
     #[test]

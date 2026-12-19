@@ -37,33 +37,33 @@ Rust Serde's default serialization for `enum ControlCommand` uses **externally t
 "ToggleDesktopWidget"
 "ReloadAll"
 "ListWidgets"
-{"LoadWidget": {"manifest_path": "crates/perf_monitor_widget/widget.toml"}}
-{"UnloadWidget": {"widget_id": "perf_monitor_widget"}}
+{"LoadWidget": {"manifest_path": "crates/system_pulse_widget/widget.toml"}}
+{"UnloadWidget": {"widget_id": "aether.plugin.system_pulse"}}
 {"DiscoverWidgets": {"search_paths": null}}
-{"UpdateWidgetDisplayOptions": {"widget_id": "perf_monitor_widget", "opacity": 0.9, "scale": 1.0, "locked": false, "enabled": true}}
-{"QuickSwapWidget": {"from_id": "widget_a", "to_id": "widget_b", "mode": "position"}}
-{"EnableWidget": {"widget_id": "perf_monitor_widget"}}
-{"DisableWidget": {"widget_id": "perf_monitor_widget"}}
-{"SetWidgetOpacity": {"widget_id": "perf_monitor_widget", "opacity": 0.85}}
-{"ResetWidgetConfig": {"widget_id": "perf_monitor_widget"}}
-{"SetWidgetPosition": {"widget_id": "perf_monitor_widget", "x": 100, "y": 150}}
-{"SetWidgetLock": {"widget_id": "perf_monitor_widget", "locked": true}}
-{"ToggleWidgetLock": {"widget_id": "perf_monitor_widget"}}
-{"HotReloadWidget": {"widget_id": "perf_monitor_widget"}}
-{"InspectWidget": {"widget_id": "perf_monitor_widget"}}
-{"GetExtendedWidgetInspector": {"widget_id": "perf_monitor_widget"}}
-{"SetWidgetRenderConfig": {"widget_id": "perf_monitor_widget", "config_json": "{...}"}}
-{"GetWidgetRenderConfig": {"widget_id": "perf_monitor_widget"}}
+{"UpdateWidgetDisplayOptions": {"widget_id": "aether.plugin.system_pulse", "opacity": 0.9, "scale": 1.0, "locked": false, "enabled": true}}
+{"QuickSwapWidget": {"from_id": "aether.plugin.system_pulse", "to_id": "aether.plugin.focus_clock", "mode": "position"}}
+{"EnableWidget": {"widget_id": "aether.plugin.system_pulse"}}
+{"DisableWidget": {"widget_id": "aether.plugin.system_pulse"}}
+{"SetWidgetOpacity": {"widget_id": "aether.plugin.system_pulse", "opacity": 0.85}}
+{"ResetWidgetConfig": {"widget_id": "aether.plugin.system_pulse"}}
+{"SetWidgetPosition": {"widget_id": "aether.plugin.system_pulse", "x": 100, "y": 150}}
+{"SetWidgetLock": {"widget_id": "aether.plugin.system_pulse", "locked": true}}
+{"ToggleWidgetLock": {"widget_id": "aether.plugin.system_pulse"}}
+{"HotReloadWidget": {"widget_id": "aether.plugin.system_pulse"}}
+{"InspectWidget": {"widget_id": "aether.plugin.system_pulse"}}
+{"GetExtendedWidgetInspector": {"widget_id": "aether.plugin.system_pulse"}}
+{"SetWidgetRenderConfig": {"widget_id": "aether.plugin.system_pulse", "config_json": "{...}"}}
+{"GetWidgetRenderConfig": {"widget_id": "aether.plugin.system_pulse"}}
 ```
 
 ### Recovery, Safe Mode & Quarantine
 ```json
 {"GetCrashHistory": {"widget_id": null}}
-{"RollbackWidget": {"widget_id": "perf_monitor_widget"}}
+{"RollbackWidget": {"widget_id": "aether.plugin.system_pulse"}}
 "GetLaunchMode"
 "ExitSafeMode"
 "GetQuarantineList"
-{"ReleaseQuarantine": {"widget_id": "perf_monitor_widget"}}
+{"ReleaseQuarantine": {"widget_id": "aether.plugin.system_pulse"}}
 ```
 
 ### Snapshots & Configuration

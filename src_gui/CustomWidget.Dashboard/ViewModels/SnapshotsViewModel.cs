@@ -45,9 +45,9 @@ public partial class SnapshotsViewModel : ObservableObject
             // Baseline snapshot history in case engine is offline
             var sampleSnapshots = new List<SnapshotItem>
             {
-                new() { Id = "snap-2026-08-16-01", Name = "Production Stable Baseline", CreatedAt = DateTime.Now.AddHours(-2), WidgetCountText = "4 widgets active", SizeText = "128 KB", ScopeText = "Full System (Themes, Layouts, Widgets, Settings)" },
-                new() { Id = "snap-2026-08-15-02", Name = "Cyberpunk Desktop Theme Setup", CreatedAt = DateTime.Now.AddDays(-1), WidgetCountText = "6 widgets active", SizeText = "210 KB", ScopeText = "Full System (Themes, Layouts, Widgets, Settings)" },
-                new() { Id = "snap-2026-08-10-01", Name = "Minimalist Battery Saver Setup", CreatedAt = DateTime.Now.AddDays(-6), WidgetCountText = "2 widgets active", SizeText = "95 KB", ScopeText = "Full System (Themes, Layouts, Widgets, Settings)" }
+                new() { Id = "snap-2026-08-16-01", Name = "Production Stable Baseline", CreatedAt = DateTime.Now.AddHours(-2), WidgetCountText = "3 widgets active", SizeText = "128 KB", ScopeText = "Full System (Themes, Layouts, Widgets, Settings)" },
+                new() { Id = "snap-2026-08-15-02", Name = "Focus Workspace Snapshot", CreatedAt = DateTime.Now.AddDays(-1), WidgetCountText = "3 widgets active", SizeText = "112 KB", ScopeText = "Full System (Themes, Layouts, Widgets, Settings)" },
+                new() { Id = "snap-2026-08-10-01", Name = "Compact Workstation Setup", CreatedAt = DateTime.Now.AddDays(-6), WidgetCountText = "2 widgets active", SizeText = "95 KB", ScopeText = "Full System (Themes, Layouts, Widgets, Settings)" }
             };
 
             string responseJson = await _ipc.ListSnapshotsAsync();

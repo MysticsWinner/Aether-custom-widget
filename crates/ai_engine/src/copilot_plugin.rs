@@ -36,7 +36,7 @@ impl Default for CopilotPluginManifest {
             actions: vec![
                 CopilotActionSpec {
                     action_id: "SetThemeMode".to_string(),
-                    description: "Switches the desktop widget theme between dark, light, and cyberpunk tokens.".to_string(),
+                    description: "Switches the desktop widget theme between dark, light, and system appearance modes.".to_string(),
                     requires_human_confirmation: false,
                 },
                 CopilotActionSpec {

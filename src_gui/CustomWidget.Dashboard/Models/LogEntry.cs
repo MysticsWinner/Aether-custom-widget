@@ -15,7 +15,7 @@ public sealed class LogEntry
     public string Level { get; init; } = "INFO";
 
     /// <summary>
-    /// Tracing target — e.g. "core_engine::ipc_server", "perf_monitor_widget".
+    /// Tracing target — e.g. "core_engine::ipc_server", "system_pulse_widget".
     /// </summary>
     public string Target { get; init; } = "";
 

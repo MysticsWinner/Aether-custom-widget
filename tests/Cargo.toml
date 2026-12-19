@@ -24,6 +24,10 @@ path = "master_release_audit_tests.rs"
 name = "workflow_verification_tests"
 path = "workflow_verification_tests.rs"
 
+[[test]]
+name = "regression_and_comprehensive_tests"
+path = "regression_and_comprehensive_tests.rs"
+
 [dependencies]
 # Empty lib, but dependencies are listed in dev-dependencies for tests to use.
 
@@ -49,20 +53,14 @@ package_manager = { path = "../crates/package_manager" }
 cloud_sync = { path = "../crates/cloud_sync" }
 ai_engine = { path = "../crates/ai_engine" }
 production_engine = { path = "../crates/production_engine" }
-perf_monitor_widget = { path = "../crates/perf_monitor_widget" }
-network_monitor_widget = { path = "../crates/network_monitor_widget" }
-weather_widget = { path = "../crates/weather_widget" }
-ai_assistant_widget = { path = "../crates/ai_assistant_widget" }
 dev_tools = { path = "../crates/dev_tools" }
 recovery_manager = { path = "../crates/recovery_manager" }
 capability_broker = { path = "../crates/capability_broker" }
 event_recorder = { path = "../crates/event_recorder" }
 config_manager = { path = "../crates/config_manager" }
 observability = { path = "../crates/observability" }
-audio_visualizer_widget = { path = "../crates/audio_visualizer_widget" }
-hardware_pro_widget = { path = "../crates/hardware_pro_widget" }
-dock_launcher_widget = { path = "../crates/dock_launcher_widget" }
-weather_particles_widget = { path = "../crates/weather_particles_widget" }
-crypto_stocks_widget = { path = "../crates/crypto_stocks_widget" }
+system_pulse_widget = { path = "../crates/system_pulse_widget" }
+focus_clock_widget = { path = "../crates/focus_clock_widget" }
+quick_notes_widget = { path = "../crates/quick_notes_widget" }
 enterprise = { path = "../crates/enterprise" }
 watchdog = { path = "../crates/watchdog" }

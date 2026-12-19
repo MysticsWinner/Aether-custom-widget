@@ -1,0 +1,13 @@
+[package]
+name = "focus_clock_widget"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+widget_sdk = { path = "../widget_sdk" }
+theme_engine = { path = "../theme_engine" }
+anyhow.workspace = true
+serde.workspace = true
+tracing.workspace = true

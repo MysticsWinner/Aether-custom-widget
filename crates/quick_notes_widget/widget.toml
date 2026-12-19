@@ -1,0 +1,24 @@
+[metadata]
+id = "aether.plugin.quick_notes"
+name = "Quick Notes & Command Pad"
+version = "1.0.0"
+author = "Aether Platform"
+update_interval_ms = 1000
+
+[layout]
+width = 340.0
+height = 240.0
+padding = 16.0
+gap = 8.0
+dock = "bottom_right"
+
+[[elements]]
+id = "notes_header"
+element_type = "text"
+font_size = 15.0
+color_token = "theme.accent"
+
+[[elements]]
+id = "notes_canvas"
+element_type = "canvas"
+color_token = "theme.text_primary"

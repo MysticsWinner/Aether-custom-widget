@@ -200,8 +200,8 @@ mod tests {
     #[test]
     fn test_widget_config_store_default_creation() {
         let mut store = temp_store();
-        let cfg = store.get_or_default("perf_monitor");
-        assert_eq!(cfg.widget_id, "perf_monitor");
+        let cfg = store.get_or_default("system_pulse");
+        assert_eq!(cfg.widget_id, "system_pulse");
         assert!((cfg.display_options.opacity - 1.0).abs() < f32::EPSILON);
         assert!(cfg.display_options.enabled);
     }

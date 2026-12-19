@@ -45,18 +45,14 @@ public partial class AiComposerViewModel : ObservableObject
             string response = await _ipc.SendRawCommandAsync(json);
             DashboardLogger.Debug(LogSource, $"SynthesizeDesktop IPC response: {response}");
 
-            // Generate dynamic synthesis parameters based on natural language prompt keywords
+            // Generate synthesis parameters for the active neutral platform theme
             string lowerPrompt = prompt.ToLowerInvariant();
-            string theme = lowerPrompt.Contains("cyberpunk") ? "theme.cyberpunk.neon" :
-                           lowerPrompt.Contains("minimal") ? "theme.minimalist.dark" :
-                           lowerPrompt.Contains("aero") || lowerPrompt.Contains("glass") ? "theme.aero.translucent" :
-                           "theme.workstation.adaptive";
+            string theme = "theme.default";
 
-            string material = lowerPrompt.Contains("glass") || lowerPrompt.Contains("cyberpunk") ? "Glass (Blur radius: 25px, Luminosity: 0.85)" :
-                             lowerPrompt.Contains("minimal") ? "Solid (Zero Blur, High Contrast)" : "Mica System Material Layer";
+            string material = lowerPrompt.Contains("compact") || lowerPrompt.Contains("focus") ? "Solid (Zero Blur, High Contrast)" : "Mica System Material Layer";
 
-            double cpuPct = lowerPrompt.Contains("minimal") ? 0.04 : 0.09;
-            double ramMb = lowerPrompt.Contains("minimal") ? 12.0 : 22.0;
+            double cpuPct = lowerPrompt.Contains("compact") ? 0.04 : 0.08;
+            double ramMb = lowerPrompt.Contains("compact") ? 12.0 : 18.0;
 
             SummaryText = $"Synthesized intent for '{prompt}': Structured theme and material parameters extracted successfully.";
             ThemeText = $"Generated Theme: {theme}";

@@ -81,8 +81,8 @@ mod tests {
 
     #[test]
     fn test_widget_package_creation() {
-        let pkg = WidgetPackage::new("weather-widget", "Weather Overlay Widget", "1.0.0", "Community");
-        assert_eq!(pkg.id, "weather-widget");
+        let pkg = WidgetPackage::new("system-pulse", "System Pulse Telemetry", "1.0.0", "Aether Platform");
+        assert_eq!(pkg.id, "system-pulse");
         assert_eq!(pkg.version, "1.0.0");
     }
 }

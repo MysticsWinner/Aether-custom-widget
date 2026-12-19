@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt::Debug;
 
-/// Real-time market telemetry snapshot for a financial asset.
+/// Market telemetry snapshot for a financial asset.
+/// Values remain zeroed with `is_live: false` until a real quote is supplied via `update_price`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CryptoAssetTelemetry {
     pub symbol: String,
@@ -21,21 +22,23 @@ pub struct CryptoAssetTelemetry {
     pub rsi_14: f32,
     pub ema_20: f64,
     pub last_updated_ms: u64,
+    pub is_live: bool,
 }
 
 impl Default for CryptoAssetTelemetry {
     fn default() -> Self {
         Self {
-            symbol: "BTC".to_string(),
-            name: "Bitcoin".to_string(),
-            price_usd: 64250.0,
-            change_24h_pct: 2.85,
-            high_24h_usd: 65100.0,
-            low_24h_usd: 63800.0,
-            sparkline_7d: vec![62000.0, 62500.0, 63100.0, 62900.0, 63800.0, 64250.0],
-            rsi_14: 58.4,
-            ema_20: 63900.0,
+            symbol: String::new(),
+            name: String::new(),
+            price_usd: 0.0,
+            change_24h_pct: 0.0,
+            high_24h_usd: 0.0,
+            low_24h_usd: 0.0,
+            sparkline_7d: Vec::new(),
+            rsi_14: 50.0,
+            ema_20: 0.0,
             last_updated_ms: 0,
+            is_live: false,
         }
     }
 }
@@ -48,73 +51,25 @@ pub struct CryptoFinancialProvider {
 }
 
 impl CryptoFinancialProvider {
-    /// Creates a new `CryptoFinancialProvider` pre-populated with standard market assets.
+    /// Creates a new `CryptoFinancialProvider` with unpopulated slots (`is_live = false`).
+    /// No fabricated market prices are ever returned before live quotes are ingested.
     pub fn new() -> Self {
         let mut assets = HashMap::new();
-
-        assets.insert(
-            "BTC".to_string(),
-            CryptoAssetTelemetry {
-                symbol: "BTC".to_string(),
-                name: "Bitcoin".to_string(),
-                price_usd: 64500.0,
-                change_24h_pct: 3.12,
-                high_24h_usd: 65200.0,
-                low_24h_usd: 63800.0,
-                sparkline_7d: vec![61000.0, 61800.0, 62400.0, 63100.0, 63900.0, 64500.0],
-                rsi_14: 61.2,
-                ema_20: 63800.0,
-                last_updated_ms: 1000,
-            },
-        );
-
-        assets.insert(
-            "ETH".to_string(),
-            CryptoAssetTelemetry {
-                symbol: "ETH".to_string(),
-                name: "Ethereum".to_string(),
-                price_usd: 3450.0,
-                change_24h_pct: -1.25,
-                high_24h_usd: 3520.0,
-                low_24h_usd: 3410.0,
-                sparkline_7d: vec![3350.0, 3400.0, 3480.0, 3510.0, 3470.0, 3450.0],
-                rsi_14: 48.6,
-                ema_20: 3465.0,
-                last_updated_ms: 1000,
-            },
-        );
-
-        assets.insert(
-            "SOL".to_string(),
-            CryptoAssetTelemetry {
-                symbol: "SOL".to_string(),
-                name: "Solana".to_string(),
-                price_usd: 154.50,
-                change_24h_pct: 5.40,
-                high_24h_usd: 158.00,
-                low_24h_usd: 147.20,
-                sparkline_7d: vec![138.0, 142.5, 145.0, 149.0, 151.2, 154.5],
-                rsi_14: 68.1,
-                ema_20: 148.0,
-                last_updated_ms: 1000,
-            },
-        );
-
-        assets.insert(
-            "SPX".to_string(),
-            CryptoAssetTelemetry {
-                symbol: "SPX".to_string(),
-                name: "S&P 500".to_string(),
-                price_usd: 5580.0,
-                change_24h_pct: 0.65,
-                high_24h_usd: 5595.0,
-                low_24h_usd: 5560.0,
-                sparkline_7d: vec![5510.0, 5530.0, 5545.0, 5560.0, 5575.0, 5580.0],
-                rsi_14: 55.0,
-                ema_20: 5550.0,
-                last_updated_ms: 1000,
-            },
-        );
+        for (symbol, name) in [
+            ("BTC", "Bitcoin"),
+            ("ETH", "Ethereum"),
+            ("SOL", "Solana"),
+            ("SPX", "S&P 500"),
+        ] {
+            assets.insert(
+                symbol.to_string(),
+                CryptoAssetTelemetry {
+                    symbol: symbol.to_string(),
+                    name: name.to_string(),
+                    ..Default::default()
+                },
+            );
+        }
 
         Self {
             assets,
@@ -130,17 +85,37 @@ impl CryptoFinancialProvider {
         Ok(list)
     }
 
-    /// Updates price of an asset and recalculates indicators.
+    /// Updates price of an asset from a real quote and recalculates indicators.
     pub fn update_price(&mut self, symbol: &str, price: f64) {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+
         if let Some(asset) = self.assets.get_mut(symbol) {
+            let was_live = asset.is_live;
             asset.price_usd = price;
+            asset.is_live = true;
+            asset.last_updated_ms = now_ms;
+            if !was_live {
+                asset.high_24h_usd = price;
+                asset.low_24h_usd = price;
+                asset.ema_20 = price;
+            } else {
+                if price > asset.high_24h_usd {
+                    asset.high_24h_usd = price;
+                }
+                if price < asset.low_24h_usd {
+                    asset.low_24h_usd = price;
+                }
+                let k = 2.0 / (20.0 + 1.0);
+                asset.ema_20 = (price * k) + (asset.ema_20 * (1.0 - k));
+            }
             asset.sparkline_7d.push(price as f32);
             if asset.sparkline_7d.len() > 20 {
                 asset.sparkline_7d.remove(0);
             }
-            // Update EMA-20
-            let k = 2.0 / (20.0 + 1.0);
-            asset.ema_20 = (price * k) + (asset.ema_20 * (1.0 - k));
+            asset.rsi_14 = Self::compute_rsi(&asset.sparkline_7d);
         }
     }
 
@@ -193,7 +168,9 @@ mod tests {
         assert!(assets.len() >= 4);
 
         let btc = assets.iter().find(|a| a.symbol == "BTC").expect("BTC should exist");
-        assert!(btc.price_usd > 0.0);
+        assert!(!btc.is_live, "Initial quotes must not fabricate live prices");
+        assert_eq!(btc.price_usd, 0.0);
+        assert!(btc.sparkline_7d.is_empty());
         assert!(btc.rsi_14 >= 0.0 && btc.rsi_14 <= 100.0);
     }
 
@@ -204,7 +181,10 @@ mod tests {
 
         let assets = provider.sample_all().unwrap();
         let btc = assets.iter().find(|a| a.symbol == "BTC").unwrap();
+        assert!(btc.is_live);
+        assert!(btc.last_updated_ms > 0);
         assert_eq!(btc.price_usd, 65000.0);
+        assert_eq!(btc.ema_20, 65000.0);
         assert_eq!(*btc.sparkline_7d.last().unwrap(), 65000.0);
     }
 

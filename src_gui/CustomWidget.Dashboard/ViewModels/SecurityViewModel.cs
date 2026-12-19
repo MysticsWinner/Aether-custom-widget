@@ -61,7 +61,6 @@ public partial class SecurityViewModel : ObservableObject
                 new() { Name = "SystemInfo.Read", Category = "Hardware Telemetry", RiskLevel = "Safe", RiskColor = "#107C41", IsGranted = true, AuditInfo = "Grants read access to CPU/RAM/GPU zero-copy shared telemetry cache" },
                 new() { Name = "RenderCanvas.Direct2D", Category = "DirectComposition", RiskLevel = "Safe", RiskColor = "#107C41", IsGranted = true, AuditInfo = "Grants batch draw command emission to desktop composition host" },
                 new() { Name = "SettingsStore.ReadWrite", Category = "Configuration", RiskLevel = "Safe", RiskColor = "#107C41", IsGranted = true, AuditInfo = "Scoped persistent settings storage inside %LOCALAPPDATA%\\Aether\\widgets" },
-                new() { Name = "Network.HTTP.Outbound", Category = "Network Communication", RiskLevel = "Moderate Risk", RiskColor = "#FF8C00", IsGranted = true, AuditInfo = "Permits HTTP GET requests to whitelisted domain API endpoints" },
                 new() { Name = "System.ProcessManager.Execute", Category = "OS System Execution", RiskLevel = "High Risk (Blocked)", RiskColor = "#E81123", IsGranted = false, AuditInfo = "BLOCKED by policy engine: direct process creation is denied" },
                 new() { Name = "FileSystem.System32.Write", Category = "OS Kernel Write", RiskLevel = "Critical (Blocked)", RiskColor = "#E81123", IsGranted = false, AuditInfo = "BLOCKED by policy engine: arbitrary system file writes are denied" }
             };
@@ -72,8 +71,8 @@ public partial class SecurityViewModel : ObservableObject
             // Default baseline audit entries in case engine is offline or audit log is empty
             var fallbackAudits = new List<SecurityAuditEntry>
             {
-                new() { Timestamp = DateTime.Now.AddSeconds(-12).ToString("HH:mm:ss"), Subsystem = "capability_broker", Decision = "ALLOW", DecisionColor = "#107C41", Target = "com.aether.system-monitor", SignatureStatus = "Ed25519 Validated (SHA-256)" },
-                new() { Timestamp = DateTime.Now.AddSeconds(-45).ToString("HH:mm:ss"), Subsystem = "package_manager", Decision = "VERIFY", DecisionColor = "#107C41", Target = "com.aether.weather-radar", SignatureStatus = "Publisher Key Certificate Verified" },
+                new() { Timestamp = DateTime.Now.AddSeconds(-12).ToString("HH:mm:ss"), Subsystem = "capability_broker", Decision = "ALLOW", DecisionColor = "#107C41", Target = "aether.plugin.system_pulse", SignatureStatus = "Ed25519 Validated (SHA-256)" },
+                new() { Timestamp = DateTime.Now.AddSeconds(-45).ToString("HH:mm:ss"), Subsystem = "package_manager", Decision = "VERIFY", DecisionColor = "#107C41", Target = "aether.plugin.focus_clock", SignatureStatus = "Publisher Key Certificate Verified" },
                 new() { Timestamp = DateTime.Now.AddMinutes(-3).ToString("HH:mm:ss"), Subsystem = "plugin_runtime", Decision = "DENY", DecisionColor = "#E81123", Target = "untrusted_binary.exe", SignatureStatus = "REJECTED: Unsigned executable" },
                 new() { Timestamp = DateTime.Now.AddMinutes(-10).ToString("HH:mm:ss"), Subsystem = "enterprise_policy", Decision = "ENFORCE", DecisionColor = "#107C41", Target = "AppContainer Job Object", SignatureStatus = "RAM Limit 256MB Enforced" }
             };

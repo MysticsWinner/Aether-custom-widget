@@ -49,10 +49,10 @@ impl Subsystem for MarketplaceSubsystem {
         info!("Initializing Phase 12 Marketplace Package Manager Subsystem...");
         self.event_bus = Some(bus);
 
-        // Pre-install demo packages requested by user: install weather-widget, install spotify-widget, install taskbar-plus
-        let _ = self.install_package("weather-widget");
-        let _ = self.install_package("spotify-widget");
-        let _ = self.install_package("taskbar-plus");
+        // Pre-install core Aether plugins: system-pulse, focus-clock, quick-notes
+        let _ = self.install_package("system-pulse");
+        let _ = self.install_package("focus-clock");
+        let _ = self.install_package("quick-notes");
 
         info!(
             "Marketplace Package Manager initialized. Active installed packages: {:?}",
@@ -89,9 +89,9 @@ mod tests {
         assert!(subsystem.initialize(bus).await.is_ok());
 
         let installed = subsystem.list_installed();
-        assert!(installed.contains(&"weather-widget".to_string()));
-        assert!(installed.contains(&"spotify-widget".to_string()));
-        assert!(installed.contains(&"taskbar-plus".to_string()));
+        assert!(installed.contains(&"system-pulse".to_string()));
+        assert!(installed.contains(&"focus-clock".to_string()));
+        assert!(installed.contains(&"quick-notes".to_string()));
 
         assert!(subsystem.shutdown().await.is_ok());
     }

@@ -26,7 +26,7 @@ public partial class DesignTokensViewModel : ObservableObject
     [ObservableProperty] private string _activeAccentHex = "#0078D7";
     [ObservableProperty] private string _contrastRatioText = "WCAG 2.1 AA Contrast Ratio: 7.2:1 (Passes High Contrast Threshold)";
     [ObservableProperty] private bool _isWcagPassed = true;
-    [ObservableProperty] private string _selectedThemeId = "default_dark";
+    [ObservableProperty] private string _selectedThemeId = "theme.default";
 
     public ObservableCollection<TokenItem> ColorTokens { get; } = new();
     public ObservableCollection<TokenItem> TypographyTokens { get; } = new();

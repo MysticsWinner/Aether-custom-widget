@@ -127,20 +127,33 @@ impl MarketplaceCatalog {
     }
 
     fn seed_sample_packages(&mut self) {
-        let mut p1 = WidgetPackage::new("weather-pro", "Weather Overlay Pro", "2.1.0", "Aether Team");
+        let mut p1 = WidgetPackage::new("system-pulse", "System Pulse Telemetry", "1.0.0", "Aether Platform");
+        p1.description = "Live CPU, GPU, RAM, and network pulse monitor with alert thresholds.".to_string();
+        p1.requested_capabilities = vec!["telemetry.read".to_string()];
         p1.publisher.verified = true;
         p1.publisher.reputation_score = 4.9;
-        p1.publisher.downloads = 14_200;
-        p1.crash_rate = 0.0005; // 99.95% crash-free
+        p1.publisher.downloads = 1_200;
+        p1.crash_rate = 0.0005;
 
-        let mut p2 = WidgetPackage::new("gpu-gauge", "Neon GPU Gauge", "1.0.4", "Community");
+        let mut p2 = WidgetPackage::new("focus-clock", "Focus Clock & Pomodoro", "1.0.0", "Aether Platform");
+        p2.description = "System wall-clock and Pomodoro focus timer with interactive controls.".to_string();
+        p2.requested_capabilities = vec!["clock.read".to_string(), "settings.persist".to_string()];
         p2.publisher.verified = true;
-        p2.publisher.reputation_score = 4.7;
-        p2.publisher.downloads = 8_450;
-        p2.crash_rate = 0.0012; // 99.88% crash-free
+        p2.publisher.reputation_score = 4.8;
+        p2.publisher.downloads = 980;
+        p2.crash_rate = 0.0004;
+
+        let mut p3 = WidgetPackage::new("quick-notes", "Quick Notes & Command Pad", "1.0.0", "Aether Platform");
+        p3.description = "Pinned checklist and command scratchpad persisted atomically on disk.".to_string();
+        p3.requested_capabilities = vec!["settings.persist".to_string()];
+        p3.publisher.verified = true;
+        p3.publisher.reputation_score = 4.9;
+        p3.publisher.downloads = 860;
+        p3.crash_rate = 0.0003;
 
         self.packages.insert(p1.id.clone(), p1);
         self.packages.insert(p2.id.clone(), p2);
+        self.packages.insert(p3.id.clone(), p3);
     }
 
     pub fn search(&self, query: &str) -> Vec<WidgetPackage> {
@@ -292,10 +305,12 @@ mod tests {
     #[test]
     fn test_marketplace_catalog_dependency_resolution() {
         let catalog = MarketplaceCatalog::new();
-        let results = catalog.search("gpu");
+        let all = catalog.search("");
+        assert_eq!(all.len(), 3);
 
+        let results = catalog.search("pulse");
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].id, "gpu-gauge");
+        assert_eq!(results[0].id, "system-pulse");
         assert!(results[0].publisher.verified);
     }
 
@@ -305,11 +320,11 @@ mod tests {
 
         let r1 = catalog
             .submit_review(
-                "weather-pro",
+                "system-pulse",
                 PackageReview {
                     reviewer: "alice".to_string(),
                     rating: 5,
-                    comment: "Smooth 144Hz radar animation!".to_string(),
+                    comment: "Crisp live telemetry and low overhead!".to_string(),
                     timestamp_ms: 1_700_000_100,
                     verified_install: true,
                 },
@@ -319,7 +334,7 @@ mod tests {
 
         let r2 = catalog
             .submit_review(
-                "weather-pro",
+                "system-pulse",
                 PackageReview {
                     reviewer: "bob".to_string(),
                     rating: 4,
@@ -334,7 +349,7 @@ mod tests {
         // Out-of-range rating must be rejected
         assert!(catalog
             .submit_review(
-                "weather-pro",
+                "system-pulse",
                 PackageReview {
                     reviewer: "bad".to_string(),
                     rating: 6,
@@ -345,20 +360,20 @@ mod tests {
             )
             .is_err());
 
-        let analytics = catalog.get_author_analytics("weather-pro").unwrap();
+        let analytics = catalog.get_author_analytics("system-pulse").unwrap();
         assert_eq!(analytics.review_count, 2);
         assert_eq!(analytics.average_rating, 4.5);
         assert!(analytics.crash_free_rate_pct > 99.9);
 
-        let cwp_archive = b"CWP_ARCHIVE_V1:weather-pro:2.1.0:signed_payload";
+        let cwp_archive = b"CWP_ARCHIVE_V1:system-pulse:1.0.0:signed_payload";
         let pin = catalog
-            .pin_package_to_ipfs("weather-pro", cwp_archive)
+            .pin_package_to_ipfs("system-pulse", cwp_archive)
             .unwrap();
         // Standard IPFS CIDv1 raw+sha2-256 base32 multibase prefix is "bafkrei"
         assert!(pin.cid_v1.starts_with("bafkrei"));
         assert_eq!(pin.gateway_urls.len(), 3);
-        assert!(catalog.verify_ipfs_package("weather-pro", cwp_archive));
-        assert!(!catalog.verify_ipfs_package("weather-pro", b"tampered_archive"));
+        assert!(catalog.verify_ipfs_package("system-pulse", cwp_archive));
+        assert!(!catalog.verify_ipfs_package("system-pulse", b"tampered_archive"));
     }
 
     #[test]

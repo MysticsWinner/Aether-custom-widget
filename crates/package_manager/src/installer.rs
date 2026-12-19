@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use tracing::{info, warn};
 
-/// Package Manager supporting npm-like CLI commands (`install weather-widget`, `install spotify-widget`, `install taskbar-plus`).
+/// Package Manager supporting CLI commands (`install system-pulse`, `install focus-clock`, `install quick-notes`).
 pub struct PackageManager {
     installed_packages: HashMap<String, WidgetPackage>,
     version_history: HashMap<String, Vec<WidgetPackage>>,
@@ -23,13 +23,13 @@ impl PackageManager {
 
         let mut registry = HashMap::new();
 
-        let weather = WidgetPackage::new("weather-widget", "Live Weather Overlay", "1.2.0", "Community");
-        let spotify = WidgetPackage::new("spotify-widget", "Spotify Media Player Controller", "2.0.1", "AudioTeam");
-        let taskbar = WidgetPackage::new("taskbar-plus", "Taskbar Enhancement Suite", "1.0.4", "SystemTeam");
+        let pulse = WidgetPackage::new("system-pulse", "System Pulse Telemetry", "1.0.0", "Aether Platform");
+        let clock = WidgetPackage::new("focus-clock", "Focus Clock & Pomodoro", "1.0.0", "Aether Platform");
+        let notes = WidgetPackage::new("quick-notes", "Quick Notes & Command Pad", "1.0.0", "Aether Platform");
 
-        registry.insert("weather-widget".to_string(), weather);
-        registry.insert("spotify-widget".to_string(), spotify);
-        registry.insert("taskbar-plus".to_string(), taskbar);
+        registry.insert("system-pulse".to_string(), pulse);
+        registry.insert("focus-clock".to_string(), clock);
+        registry.insert("quick-notes".to_string(), notes);
 
         Self {
             installed_packages: HashMap::new(),
@@ -66,7 +66,7 @@ impl PackageManager {
         self.registry.insert(pkg.id.clone(), pkg);
     }
 
-    /// Installs or upgrades a package by name from the marketplace registry (e.g. `install weather-widget`).
+    /// Installs or upgrades a package by name from the marketplace registry (e.g. `install system-pulse`).
     pub fn install(&mut self, package_name: &str) -> anyhow::Result<WidgetPackage> {
         info!("Executing package manager command: 'install {}'...", package_name);
 
@@ -220,24 +220,20 @@ mod tests {
     fn test_install_npm_style_packages() {
         let mut pm = PackageManager::new();
 
-        // Test `install weather-widget`
-        let weather = pm.install("weather-widget").unwrap();
-        assert_eq!(weather.id, "weather-widget");
-        assert!(pm.is_installed("weather-widget"));
+        let pulse = pm.install("system-pulse").unwrap();
+        assert_eq!(pulse.id, "system-pulse");
+        assert!(pm.is_installed("system-pulse"));
 
-        // Test `install spotify-widget`
-        let spotify = pm.install("spotify-widget").unwrap();
-        assert_eq!(spotify.id, "spotify-widget");
+        let clock = pm.install("focus-clock").unwrap();
+        assert_eq!(clock.id, "focus-clock");
 
-        // Test `install taskbar-plus`
-        let taskbar = pm.install("taskbar-plus").unwrap();
-        assert_eq!(taskbar.id, "taskbar-plus");
+        let notes = pm.install("quick-notes").unwrap();
+        assert_eq!(notes.id, "quick-notes");
 
         assert_eq!(pm.list().len(), 3);
 
-        // Test `uninstall weather-widget`
-        assert!(pm.uninstall("weather-widget").is_ok());
-        assert!(!pm.is_installed("weather-widget"));
+        assert!(pm.uninstall("system-pulse").is_ok());
+        assert!(!pm.is_installed("system-pulse"));
         assert_eq!(pm.list().len(), 2);
     }
 
@@ -245,21 +241,21 @@ mod tests {
     fn test_package_version_history_and_revert() {
         let mut pm = PackageManager::new();
 
-        // Install initial v1.2.0
-        let _ = pm.install("weather-widget").unwrap();
-        assert_eq!(pm.get_installed("weather-widget").unwrap().version, "1.2.0");
+        // Install initial v1.0.0
+        let _ = pm.install("system-pulse").unwrap();
+        assert_eq!(pm.get_installed("system-pulse").unwrap().version, "1.0.0");
 
-        // Register upgrade v1.3.0 in catalog and install
-        let upgraded = WidgetPackage::new("weather-widget", "Live Weather Overlay", "1.3.0", "Community");
+        // Register upgrade v1.1.0 in catalog and install
+        let upgraded = WidgetPackage::new("system-pulse", "System Pulse Telemetry", "1.1.0", "Aether Platform");
         pm.register_package(upgraded);
-        let _ = pm.install("weather-widget").unwrap();
-        assert_eq!(pm.get_installed("weather-widget").unwrap().version, "1.3.0");
-        assert_eq!(pm.version_history_count("weather-widget"), 1);
+        let _ = pm.install("system-pulse").unwrap();
+        assert_eq!(pm.get_installed("system-pulse").unwrap().version, "1.1.0");
+        assert_eq!(pm.version_history_count("system-pulse"), 1);
 
         // Revert to previous version
-        let reverted = pm.revert_to_previous_version("weather-widget").unwrap();
-        assert_eq!(reverted.version, "1.2.0");
-        assert_eq!(pm.get_installed("weather-widget").unwrap().version, "1.2.0");
+        let reverted = pm.revert_to_previous_version("system-pulse").unwrap();
+        assert_eq!(reverted.version, "1.0.0");
+        assert_eq!(pm.get_installed("system-pulse").unwrap().version, "1.0.0");
     }
 
     #[test]

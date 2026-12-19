@@ -55,7 +55,7 @@ custom-widget-pkg update
 Marketplace widget packages are bundled as `.cwp` (Custom Widget Package) zip archives containing:
 
 ```
-weather-widget.cwp
+system-pulse.cwp
 ├── widget.toml           # Package Manifest Schema
 ├── signature.ed25519     # Cryptographic Digital Signature
 ├── index.lua             # Entrypoint Script (or index.wasm / binary)
@@ -70,19 +70,18 @@ weather-widget.cwp
 
 ```toml
 [metadata]
-id = "weather-widget"
-name = "Live Weather Overlay"
-version = "1.2.0"
-author = "Community"
-description = "Real-time hardware-accelerated desktop weather widget"
-main_entrypoint = "index.lua"
+id = "aether.plugin.system_pulse"
+name = "System Pulse"
+version = "0.7.0"
+author = "Aether Core Team"
+description = "Real-time CPU, GPU, and RAM pulse widget"
+main_entrypoint = "src/lib.rs"
 
 [dependencies]
-"theme.cyberpunk" = ">=1.0.0"
+"theme.default" = ">=1.0.0"
 
 [capabilities]
 requested = [
-  "capability.telemetry.read",
-  "capability.network.http"
+  "capability.telemetry.read"
 ]
 ```

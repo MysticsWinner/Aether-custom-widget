@@ -20,7 +20,7 @@ public class TelemetryModelTests
             "memory_used_mb": 4096.0,
             "memory_total_mb": 16384.0,
             "memory_free_mb": 12288.0,
-            "active_widgets": ["hardware_pro", "audio_visualizer"],
+            "active_widgets": ["aether.plugin.system_pulse", "aether.plugin.focus_clock"],
             "engine_version": "0.7.0",
             "gpu_telemetry": {
                 "gpu_index": 0,
@@ -73,7 +73,7 @@ public class TelemetryModelTests
             "memory_used_mb": 2048.0,
             "memory_total_mb": 16384.0,
             "memory_free_mb": 14336.0,
-            "active_widgets": ["audio_visualizer"],
+            "active_widgets": ["aether.plugin.quick_notes"],
             "engine_version": "0.7.0",
             "audio_spectrum": {
                 "is_active": true,

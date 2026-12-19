@@ -14,11 +14,11 @@ pub struct ThemeMetadata {
 impl Default for ThemeMetadata {
     fn default() -> Self {
         Self {
-            id: "theme.default.dark".to_string(),
-            name: "Default Dark Theme".to_string(),
+            id: "theme.default".to_string(),
+            name: "Default Neutral Theme".to_string(),
             author: "System".to_string(),
             version: "1.0.0".to_string(),
-            description: "Default high-contrast dark theme".to_string(),
+            description: "Neutral system-synced default theme".to_string(),
         }
     }
 }
@@ -118,10 +118,7 @@ impl Default for ThemeSchema {
         let mut icons = HashMap::new();
         icons.insert("cpu".into(), "assets/icons/cpu.svg".into());
 
-        let mut widgets = HashMap::new();
-        let mut sys_widget_override = HashMap::new();
-        sys_widget_override.insert("card_color".into(), "#252526".into());
-        widgets.insert("widget.sys_monitor.v1".into(), sys_widget_override);
+        let widgets = HashMap::new();
 
         let mut layouts = HashMap::new();
         layouts.insert("default".into(), LayoutConfig::default());

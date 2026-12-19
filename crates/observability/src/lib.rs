@@ -107,7 +107,7 @@ mod tests {
         let root_ctx = TraceContext::new_root();
         let child_ctx = root_ctx.new_child();
         let span = OtlpSpan::from_context(&child_ctx, "render_widget_frame", 1_000_000, 1_450_000)
-            .with_attribute("widget.id", "perf_monitor_widget")
+            .with_attribute("widget.id", "aether.plugin.system_pulse")
             .with_attribute("frame.fps", "144");
         assert_eq!(span.duration_ns(), 450_000);
 
@@ -119,6 +119,6 @@ mod tests {
         assert_eq!(otlp.buffered_count(), 0);
         assert!(json.contains("resourceSpans"));
         assert!(json.contains("render_widget_frame"));
-        assert!(json.contains("perf_monitor_widget"));
+        assert!(json.contains("aether.plugin.system_pulse"));
     }
 }

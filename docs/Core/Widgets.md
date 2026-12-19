@@ -1,6 +1,6 @@
 # Aether Showcase & Built-in Widgets Reference
 
-**Architectural Specification, Telemetry Bindings, and Rendering Profiles for All 9 Built-in Desktop Widgets**
+**Architectural Specification, Telemetry Bindings, and Rendering Profiles for the 3 Built-in Desktop Plugins**
 
 ---
 
@@ -10,117 +10,44 @@ All Aether widgets adhere to the platform's core architecture:
 1. **"Collect Once, Publish Everywhere"**: Widgets never invoke low-level Win32 or hardware APIs directly. Instead, they read exclusively from the lock-free `SharedTelemetryCache`.
 2. **6-Pillar Lifecycle**: Every widget implements `WidgetLifecycle` (`on_load`, `on_mount`, `on_update`, `on_unmount`, `on_unload`, `state`).
 3. **Decoupled Batch Rendering**: Widgets do not touch Direct2D render targets directly; they emit `DrawCommand` batches into `BatchRenderCanvas`, which the core engine composites onto the DirectComposition desktop overlay window.
-4. **WCAG 2.1 Contrast Guard**: Text rendering is automatically checked and adapted by `ContrastGuard` against dynamic backgrounds.
+4. **WCAG 2.1 Contrast Guard**: Text rendering is automatically checked and adapted by `ContrastGuard` against dynamic backgrounds under neutral `theme.default` tokens (Dark / Light / System).
 5. **Adaptive Frame Scheduling**: Each widget declares a target refresh interval, which is dynamically scaled by `AdaptiveRefreshScheduler` during low power, window occlusion, or full-screen gaming mode.
 
 ---
 
-## 2. Widget Catalog & Specifications
+## 2. Active Plugin Catalog & Specifications
 
-### 2.1 `perf_monitor_widget` (Performance Monitor)
-- **Path**: `crates/perf_monitor_widget/`
-- **Identifier**: `aether.builtin.perf_monitor`
+### 2.1 `system_pulse_widget` (System Pulse)
+- **Path**: `crates/system_pulse_widget/`
+- **Manifest**: `crates/system_pulse_widget/widget.toml` (`[metadata]`, `id = "aether.plugin.system_pulse"`)
+- **Marketplace Slug**: `system-pulse` (Category: `Monitoring`)
 - **Telemetry Bindings**:
-  - `cache.get_cpu_pct()` — Total CPU utilization [0–100%]
-  - `snapshot.gpu_usage_pct` — DXGI video engine utilization [0–100%]
-  - `snapshot.memory_used_mb` / `snapshot.memory_total_mb` — Physical RAM utilization
-  - `snapshot.net_recv_bytes_per_sec` / `snapshot.net_sent_bytes_per_sec` — Network throughput
+  - `cache.get_snapshot()` (`cpu_usage_pct`, `gpu_usage_pct`, `memory_used_mb`, `memory_total_mb`)
+  - `TelemetryAlertEvaluator` warning/critical alert evaluation
+  - Reactive `Signal<f32>` & `RenderConfig` settings
 - **Visual Presentation**:
-  - Dark glassmorphic acrylic card (`RectF`, `MaterialSpec`)
-  - Real-time gauge bars with smooth easing transitions
-  - Multi-point historical sparkline graph rendering recent metric history
+  - Neutral dark/light adaptive surface card (`RectF`) with live CPU%, GPU%, RAM%, and alert badge indicators
 
-### 2.2 `weather_widget` (Meteorological Forecast)
-- **Path**: `crates/weather_widget/`
-- **Identifier**: `aether.builtin.weather`
-- **Telemetry Bindings**:
-  - `snapshot.custom_metrics["weather.temperature_c"]`
-  - `snapshot.custom_metrics["weather.humidity_pct"]`
-  - `snapshot.custom_metrics["weather.condition_code"]`
+### 2.2 `focus_clock_widget` (Focus Clock)
+- **Path**: `crates/focus_clock_widget/`
+- **Manifest**: `crates/focus_clock_widget/widget.toml` (`[metadata]`, `id = "aether.plugin.focus_clock"`)
+- **Marketplace Slug**: `focus-clock` (Category: `Productivity`)
+- **Capabilities**:
+  - Real `SystemTime` UTC clock formatting (`HH:MM:SS UTC`)
+  - `PomodoroPhase` focus/short-break/long-break state machine (`toggle_running`, `reset`, `advance_phase`)
+  - Interactive pointer `HitTestTree` (`toggle` / `reset` controls)
 - **Visual Presentation**:
-  - Large ambient temperature readout with high-contrast glyphs
-  - Vector SVG weather iconography (sun, cloud, rain, lightning)
-  - 5-day horizontal forecast card strip
+  - Crisp digital clock readout with Pomodoro countdown pill and hit-tested interactive buttons
 
-### 2.3 `network_monitor_widget` (Network Bandwidth)
-- **Path**: `crates/network_monitor_widget/`
-- **Identifier**: `aether.builtin.network_monitor`
-- **Telemetry Bindings**:
-  - `snapshot.net_recv_bytes_per_sec` — Inbound throughput
-  - `snapshot.net_sent_bytes_per_sec` — Outbound throughput
-  - `snapshot.custom_metrics["net.active_adapter_type"]` (Ethernet / Wi-Fi)
+### 2.3 `quick_notes_widget` (Quick Notes)
+- **Path**: `crates/quick_notes_widget/`
+- **Manifest**: `crates/quick_notes_widget/widget.toml` (`[metadata]`, `id = "aether.plugin.quick_notes"`)
+- **Marketplace Slug**: `quick-notes` (Category: `Utilities`)
+- **Capabilities**:
+  - Note CRUD (`add_note`, `remove_note`, `toggle_pin`) with pinned-first ordering
+  - Atomic disk persistence via `FileSettingsStore`
 - **Visual Presentation**:
-  - Dual speedometer gauge rings for download and upload rates
-  - Filled area spline graph (`draw_spline_area`) illustrating bandwidth spikes
-  - Formatted byte units (`KB/s`, `MB/s`, `GB/s`)
-
-### 2.4 `ai_assistant_widget` (Desktop AI Assistant)
-- **Path**: `crates/ai_assistant_widget/`
-- **Identifier**: `aether.builtin.ai_assistant`
-- **Telemetry Bindings**:
-  - Inter-process query channel, AI token streaming buffers
-- **Visual Presentation**:
-  - Conversational chat bubble cards with smooth entry animations
-  - Markdown-style synthesized response layout
-  - Quick action suggestion chips and prompt entry boundary
-
-### 2.5 `audio_visualizer_widget` (WASAPI FFT Spectrum & SMTC)
-- **Path**: `crates/audio_visualizer_widget/`
-- **Identifier**: `aether.builtin.audio_visualizer`
-- **Telemetry Bindings**:
-  - `snapshot.audio_spectrum.fft_bins_16` — 16-band audio frequency amplitudes
-  - `snapshot.media_playback.title` / `artist` — Windows SMTC track info
-- **Visual Presentation**:
-  - 16 vertical gradient spectrum bars with gravity peak-hold physics
-  - Track metadata typography overlay with album art placeholder rect
-  - Dynamic pulse glow synchronized with bass frequencies
-
-### 2.6 `hardware_pro_widget` (GPU VRAM & Core Topology)
-- **Path**: `crates/hardware_pro_widget/`
-- **Identifier**: `aether.builtin.hardware_pro`
-- **Telemetry Bindings**:
-  - `snapshot.gpu_telemetry.vram_dedicated_used_mb` / `vram_dedicated_total_mb`
-  - Per-core CPU utilization array
-- **Visual Presentation**:
-  - Multi-core CPU topology matrix grid (per-core load heatmap)
-  - Dedicated GPU VRAM utilization gauge and memory bus clock
-  - Thermal throttling indicator warning badges
-
-### 2.7 `dock_launcher_widget` (Dynamic App Dock)
-- **Path**: `crates/dock_launcher_widget/`
-- **Identifier**: `aether.builtin.dock_launcher`
-- **Interactive Capabilities**:
-  - Pointer hit-testing tree (`HitTestTree`) for mouse hover and click events
-  - Spring physics magnification: neighboring icons scale dynamically on hover
-- **Telemetry Bindings**:
-  - Process list from `system_providers` to determine running application state
-- **Visual Presentation**:
-  - Floating pill-shaped dark glass dock capsule
-  - Vector SVG application icons (`draw_path`)
-  - Running indicator luminous dots beneath active application icons
-
-### 2.8 `weather_particles_widget` (Atmospheric Particle Simulation)
-- **Path**: `crates/weather_particles_widget/`
-- **Identifier**: `aether.builtin.weather_particles`
-- **Telemetry Bindings**:
-  - Weather condition state: `Rain`, `Snow`, `Embers`, `Clear`
-- **Simulation Mechanics**:
-  - 100+ particle physics simulation with velocity, angle, gravity, and lifetime
-  - Particle recycling upon exiting screen boundaries
-- **Visual Presentation**:
-  - Translucent rain streaks, floating snowflakes, or glowing embers
-  - Alpha-blended DirectComposition overlay across desktop background
-
-### 2.9 `crypto_stocks_widget` (Financial Market Ticker)
-- **Path**: `crates/crypto_stocks_widget/`
-- **Identifier**: `aether.builtin.crypto_stocks`
-- **Telemetry Bindings**:
-  - Crypto and market quotes cache (`BTC`, `ETH`, `SOL`, `S&P500`, `NASDAQ`)
-  - 24-hour delta percentages and volume metrics
-- **Visual Presentation**:
-  - Multi-column ticker tape with asset symbol and live prices
-  - Color-coded trend badges (green for positive, red for negative)
-  - Micro sparkline curves displaying recent trading session trajectory
+  - Clean sticky-note list card displaying pinned badges and top active notes
 
 ---
 

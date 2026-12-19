@@ -527,9 +527,9 @@ mod tests {
         assert!(PluginSupervisor::configure_strict_sandbox_job_object(2, 50 * 1024 * 1024, 1).is_ok());
         assert!(PluginSupervisor::configure_strict_sandbox_job_object(2, 50 * 1024 * 1024, 0).is_err());
 
-        let sid1 = PluginSupervisor::derive_appcontainer_sid("com.aether.weather");
-        let sid2 = PluginSupervisor::derive_appcontainer_sid("com.aether.weather");
-        let sid3 = PluginSupervisor::derive_appcontainer_sid("com.aether.crypto");
+        let sid1 = PluginSupervisor::derive_appcontainer_sid("aether.plugin.system_pulse");
+        let sid2 = PluginSupervisor::derive_appcontainer_sid("aether.plugin.system_pulse");
+        let sid3 = PluginSupervisor::derive_appcontainer_sid("aether.plugin.focus_clock");
         assert!(sid1.starts_with("S-1-15-2-"));
         assert_eq!(sid1, sid2);
         assert_ne!(sid1, sid3);

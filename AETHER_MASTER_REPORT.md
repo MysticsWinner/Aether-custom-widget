@@ -26,9 +26,9 @@ Aether is a next-generation desktop customization platform for **Windows 11** (`
 ### 1.3 Current State
 - **Phase**: Described as "Phase 16 — Production Release Candidate" in `AGENTS.md`. **[Verified]**
 - **Compilation**: `cargo check --workspace` passes with 0 errors. **[Verified]**
-- **Rust Test Count**: **452 tests** passing across all workspace crates and integration/workflow suites (`cargo test --workspace`, zero `cargo check --workspace --all-targets` warnings). **[Verified]**
-- **C# GUI Tests**: **66 tests** passing across ViewModel, IPC, Snapshots, and Telemetry suites (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`). **[Verified]**
-- **Total Automated Test Count**: **518 / 518 tests passing** (100% pass rate), including all 20 functional requirements (`FR-001`–`FR-020`), XAML UI wiring, and IPC/CLI handlers. **[Verified]**
+- **Rust Test Count**: **437 tests** passing across all workspace crates and integration/workflow suites (`cargo test --workspace -- --test-threads=1`, zero `cargo check --workspace --all-targets` warnings). **[Verified]**
+- **C# GUI Tests**: **67 tests** passing across ViewModel, IPC, Snapshots, and Telemetry suites (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`). **[Verified]**
+- **Total Automated Test Count**: **504 / 504 tests passing** (100% pass rate), including all 20 functional requirements (`FR-001`–`FR-020`), XAML UI wiring, universal 3-plugin integration (`test_all_three_new_plugins_available_everywhere`), and IPC/CLI handlers. **[Verified]**
 - **Real Windows APIs & Executed Workflows**: Windows Hello WinRT (`UserConsentVerifier`), Windows Registry GPO (`RegOpenKeyExW`, `RegQueryValueExW`), Direct3D 11 live swapchain & DirectComposition (`D3D11CreateDevice`, `CreateSwapChainForComposition`, `DCompositionCreateDevice`) wired to `Direct2DRenderer`, retained Direct2D & DirectWrite factories (`D2D1CreateFactory`, `DWriteCreateFactory`, `CreateTextLayout`), Win32 crash minidumps (`MiniDumpWriteDump`), CNG AES-256-GCM encrypted WAL (`BCryptEncrypt`/`BCryptDecrypt`), AppContainer SID derivation (`DeriveAppContainerSidFromAppContainerName`) + child Job isolation + Wasm v1 stack-machine interpreter, Windows Service SCM (`OpenSCManagerW`, `QueryServiceStatus`), wallpaper/BMP pixel palette extraction (`SystemParametersInfoW`), Windows Add/Remove Programs uninstall registry keys (`RegCreateKeyExW`, `RegDeleteKeyW`), disk `.cwp` pack/unpack + Ed25519 package store, Standard IPFS CIDv1 multihashes, and live two-peer TCP OTLP/CRDT sockets verified. **[Verified]**
 
 
@@ -50,10 +50,10 @@ Aether is a next-generation desktop customization platform for **Windows 11** (`
 ```
 Aether-custom-widget/
 ├── .agents/AGENTS.md           # Project governance rules
-├── Cargo.toml                  # Workspace manifest — 33 member crates [Verified]
+├── Cargo.toml                  # Workspace manifest — 27 crates under crates/ + tests (28 members) [Verified]
 ├── launch.ps1                  # PowerShell launcher for daemon + TUI
 ├── README.md                   # Documentation portal and quick start
-├── crates/                     # 33 Rust workspace crates
+├── crates/                     # 27 Rust crates (24 core/platform + 3 built-in plugin crates)
 ├── src_gui/                    # WinUI 3 C# GUI Dashboard + Tests
 ├── docs/                       # 14-domain documentation system
 ├── tests/                      # Cross-crate integration/system test suite
@@ -64,7 +64,7 @@ Aether-custom-widget/
 └── logs/                       # Runtime log output
 ```
 
-### 2.2 Workspace Crates (33 Members) [Verified from Cargo.toml]
+### 2.2 Workspace Crates (27 Crates under `crates/` + `tests`) [Verified from Cargo.toml]
 
 #### Core Infrastructure
 | Crate | Path | Responsibility |
@@ -108,18 +108,12 @@ Aether-custom-widget/
 | `ai_engine` | `crates/ai_engine` | Natural language widget/theme synthesizer, wallpaper theme generator, AI performance advisor |
 | `production_engine` | `crates/production_engine` | Security auditor, stress harness, auto-updater, chaos testing, master release suite |
 
-#### First-Party Showcase Widgets (8 crates)
+#### First-Party Built-in Plugins (3 crates)
 | Crate | Responsibility |
 |:---|:---|
-| `perf_monitor_widget` | CPU/GPU/RAM glassmorphism card |
-| `weather_widget` | Multi-city weather forecast |
-| `network_monitor_widget` | Network adapter throughput |
-| `ai_assistant_widget` | Conversational AI assistant |
-| `audio_visualizer_widget` | WASAPI FFT audio spectrum + SMTC |
-| `hardware_pro_widget` | GPU VRAM + CPU core topology matrix |
-| `dock_launcher_widget` | Desktop application launcher dock |
-| `weather_particles_widget` | Atmospheric particle effects (rain/snow) |
-| `crypto_stocks_widget` | Financial market price ticker |
+| `system_pulse_widget` | Live CPU%, GPU%, RAM%, reactive signals & alert threshold pulse widget (`aether.plugin.system_pulse`) |
+| `focus_clock_widget` | UTC clock & interactive Pomodoro focus timer plugin (`aether.plugin.focus_clock`) |
+| `quick_notes_widget` | Pinned sticky notes plugin with CRUD & atomic disk persistence (`aether.plugin.quick_notes`) |
 
 #### Build & Deploy
 | Crate | Path | Responsibility |
@@ -229,7 +223,7 @@ The `EventBus` uses `tokio::sync::broadcast` for pub/sub with:
 
 ### 4.1 Startup Sequence [Verified from main.rs]
 
-1. Initialize `tracing_subscriber` with env filter (core_engine=info, perf_monitor_widget=info, dashboard_tui=info)
+1. Initialize `tracing_subscriber` with env filter (core_engine=info, system_pulse_widget=info, focus_clock_widget=info, quick_notes_widget=info, dashboard_tui=info)
 2. Emit ETW event 1001 ("Core Daemon Launch Initiated")
 3. Run chaos engineering failure injection test (`FailureInjector`)
 4. **Run 9 benchmark suites synchronously** (Render, Telemetry, SDK, Theme, Sandbox, PackageManager, CloudSync, AI, MasterRelease) — **this adds latency to every startup [AC-003]**
@@ -414,7 +408,7 @@ See [docs/Bugs/TECH_DEBT.md](docs/Bugs/TECH_DEBT.md) for details:
 - **TD-004** (Resolved): WinUI 3 `NamedPipeClient` and `AutoStartEngineIfNeeded` offloaded from UI thread.
 - **TD-005** (Resolved): `WorkerW` resolution-change re-hooking implemented.
 - **TD-006** (Resolved): `WidgetState` 13-variant state machine aligned across Rust, C# SDK, TypeScript SDK, and docs.
-- **TD-007** (Resolved): Zero compiler warnings across all 33 workspace crates.
+- **TD-007** (Resolved): Zero compiler warnings across all 27 workspace crates + `tests`.
 
 ### 10.3 Architectural Concerns (3 / 3 Resolved)
 See [docs/Bugs/ARCHITECTURE_CONCERNS.md](docs/Bugs/ARCHITECTURE_CONCERNS.md):
@@ -424,7 +418,7 @@ See [docs/Bugs/ARCHITECTURE_CONCERNS.md](docs/Bugs/ARCHITECTURE_CONCERNS.md):
 
 ### 10.4 Documentation & Version Alignment (Resolved)
 - Workspace `Cargo.toml` version unified to `0.7.0`.
-- All 33 member crates, 13-variant `WidgetState` lifecycle, and 466 total tests synchronized across docs.
+- All 27 crates (24 core + 3 new built-in plugins), 13-variant `WidgetState` lifecycle, neutral default theming (`theme.default`), and 504 total tests (437 Rust + 67 C#) synchronized across docs.
 
 ---
 

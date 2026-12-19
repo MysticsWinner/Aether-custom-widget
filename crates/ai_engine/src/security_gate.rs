@@ -428,7 +428,7 @@ mod tests {
         gate.grant_capability(AiCapability::WidgetManagement);
 
         let valid_proposal = UntrustedAiProposal::LoadWidget {
-            manifest_path: "packages/weather-widget/widget.toml".to_string(),
+            manifest_path: "crates/system_pulse_widget/widget.toml".to_string(),
         };
 
         // Without human confirmation -> fails

@@ -28,12 +28,141 @@ use package_manager::MarketplaceCatalog;
 use production_engine::{ChaosHarness, ChaosScenario};
 use recovery_manager::{CrashPolicy, LaunchMode, RecoveryManager};
 use system_providers::TickRateAdvisor;
+use theme_engine::ThemeResolver;
 use watchdog::WatchdogSupervisor;
 use widget_sdk::{FrameScheduler, LruResourceCache, RectF};
 use crate::widget_config_store::WidgetConfigStore;
 
 /// Named pipe address (matches the C# `NamedPipeClient`).
 pub const PIPE_NAME: &str = r"\\.\pipe\CustomWidgetEngineControlPipe";
+
+/// Maximum allowed IPC message frame size (1 MiB) to prevent unbounded memory growth.
+pub const MAX_IPC_MESSAGE_BYTES: usize = 1024 * 1024;
+
+/// Restrictive Windows SDDL granting access only to the pipe Owner, Built-in Administrators, and LocalSystem.
+pub const IPC_PIPE_OWNER_SDDL: &str = "D:(A;;GA;;;OW)(A;;GA;;;BA)(A;;GA;;;SY)";
+
+#[derive(Debug, PartialEq, Eq)]
+enum FrameReadResult {
+    Frame(Vec<u8>),
+    Eof,
+    Oversized,
+    IoError(String),
+}
+
+/// Reads a single newline-delimited (or complete JSON) IPC frame up to `max_bytes`.
+/// Supports multi-chunk payloads larger than the read buffer without truncating.
+async fn read_ipc_frame<R: tokio::io::AsyncRead + Unpin>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> FrameReadResult {
+    use tokio::io::AsyncReadExt;
+
+    let mut acc: Vec<u8> = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 8192];
+
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) => {
+                if acc.is_empty() {
+                    return FrameReadResult::Eof;
+                }
+                return FrameReadResult::Frame(acc);
+            }
+            Ok(n) => {
+                if acc.len() + n > max_bytes {
+                    return FrameReadResult::Oversized;
+                }
+                let slice = &chunk[..n];
+                if let Some(pos) = slice.iter().position(|&b| b == b'\n') {
+                    acc.extend_from_slice(&slice[..pos]);
+                    return FrameReadResult::Frame(acc);
+                }
+                acc.extend_from_slice(slice);
+
+                // Backwards compatibility for legacy clients that omit a trailing '\n'
+                if !acc.is_empty()
+                    && serde_json::from_slice::<serde_json::Value>(&acc).is_ok()
+                {
+                    return FrameReadResult::Frame(acc);
+                }
+            }
+            Err(e) => return FrameReadResult::IoError(format!("{e:?}")),
+        }
+    }
+}
+
+#[cfg(windows)]
+fn parse_sddl_security_descriptor(
+    sddl: &str,
+) -> std::io::Result<windows::Win32::Security::PSECURITY_DESCRIPTOR> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows::Win32::Security::PSECURITY_DESCRIPTOR;
+
+    let wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(wide.as_ptr()),
+            SDDL_REVISION_1,
+            &mut sd,
+            None,
+        )
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::PermissionDenied, e.to_string()))?;
+    }
+    Ok(sd)
+}
+
+#[cfg(windows)]
+fn create_secure_pipe_server(
+    is_first: bool,
+) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeServer> {
+    use std::ffi::c_void;
+    use tokio::net::windows::named_pipe::{PipeMode, ServerOptions};
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::Security::SECURITY_ATTRIBUTES;
+
+    let sd = parse_sddl_security_descriptor(IPC_PIPE_OWNER_SDDL)?;
+    let mut sa = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd.0,
+        bInheritHandle: false.into(),
+    };
+
+    let result = unsafe {
+        ServerOptions::new()
+            .pipe_mode(PipeMode::Byte)
+            .first_pipe_instance(is_first)
+            .reject_remote_clients(true)
+            .create_with_security_attributes_raw(PIPE_NAME, &mut sa as *mut _ as *mut c_void)
+    };
+
+    unsafe {
+        let _ = LocalFree(HLOCAL(sd.0));
+    }
+
+    result
+}
+
+#[cfg(windows)]
+fn query_pipe_client_pid(server: &tokio::net::windows::named_pipe::NamedPipeServer) -> Option<u32> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Pipes::GetNamedPipeClientProcessId;
+
+    let mut pid: u32 = 0;
+    let handle = HANDLE(server.as_raw_handle());
+    unsafe {
+        if GetNamedPipeClientProcessId(handle, &mut pid).is_ok() && pid != 0 {
+            Some(pid)
+        } else {
+            None
+        }
+    }
+}
 
 /// JSON response sent for a `GetStatus` command.
 #[derive(Serialize)]
@@ -87,6 +216,8 @@ pub struct IpcSharedState {
     pub marketplace: Arc<Mutex<MarketplaceCatalog>>,
     /// Enterprise Group Policy & MDM engine.
     pub policy_engine: Arc<Mutex<PolicyEngine>>,
+    /// Shared live dynamic theme store updated by SetThemeMode & read by ResolveDesignTokens.
+    pub theme_store: theme_engine::DynamicThemeStore,
     /// Per-widget display configuration store (persists to per-widget JSON files).
     pub widget_config_store: Arc<Mutex<WidgetConfigStore>>,
     /// Cryptographic append-only SHA-256 audit logger.
@@ -158,6 +289,7 @@ impl IpcSharedState {
             layout_grid: Arc::new(Mutex::new(grid)),
             marketplace: Arc::new(Mutex::new(mkt)),
             policy_engine: Arc::new(Mutex::new(pol_eng)),
+            theme_store: theme_engine::DynamicThemeStore::default(),
             audit_logger: Arc::new(Mutex::new(audit_log)),
             widget_config_store: Arc::new(Mutex::new(wcs)),
             dev_mode: Arc::new(std::sync::atomic::AtomicBool::new(dev_mode_env)),
@@ -182,6 +314,11 @@ impl IpcSharedState {
         widget_registry: Arc<Mutex<Vec<String>>>,
     ) -> Self {
         Self::init_components(cache, desktop_window, widget_registry)
+    }
+
+    pub fn with_theme_store(mut self, store: theme_engine::DynamicThemeStore) -> Self {
+        self.theme_store = store;
+        self
     }
 
     /// Executes garbage collection pass across engine caches and memory buffers.
@@ -236,20 +373,15 @@ pub static TOTAL_COMMANDS_DISPATCHED: std::sync::atomic::AtomicU64 = std::sync::
 
 #[cfg(windows)]
 pub async fn run_ipc_server(state: IpcSharedState) -> Result<()> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::windows::named_pipe::{PipeMode, ServerOptions};
+    use tokio::io::AsyncWriteExt;
 
-    info!("IPC Named Pipe Server listening on '{}'", PIPE_NAME);
+    info!("IPC Named Pipe Server listening on '{}' (owner-only SDDL, reject_remote_clients=true)", PIPE_NAME);
 
     // The first `create()` call needs to succeed; subsequent ones in the loop
     // create new instances of the same pipe name for additional connections.
     let mut is_first = true;
     loop {
-        let server = match ServerOptions::new()
-            .pipe_mode(PipeMode::Byte)
-            .first_pipe_instance(is_first)
-            .create(PIPE_NAME)
-        {
+        let server = match create_secure_pipe_server(is_first) {
             Ok(s) => s,
             Err(e) => {
                 error!("IPC pipe create error: {e:?}");
@@ -267,26 +399,34 @@ pub async fn run_ipc_server(state: IpcSharedState) -> Result<()> {
             continue;
         }
 
+        let client_pid = match query_pipe_client_pid(&server) {
+            Some(pid) => pid,
+            None => {
+                warn!(target: "ipc", "IPC: Rejecting client with unverifiable PID (0)");
+                continue;
+            }
+        };
+
         let conn_id = TOTAL_IPC_CONNECTIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         ACTIVE_IPC_CONNECTIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let connect_instant = std::time::Instant::now();
-        info!(target: "ipc", conn_id, "IPC: Named pipe client connected");
+        info!(target: "ipc", conn_id, client_pid, "IPC: Named pipe client connected");
         let state_ref = state.clone();
 
         tokio::spawn(async move {
             let mut pipe = server;
-            let mut buf = vec![0u8; 16384];
             let mut total_bytes_in = 0usize;
             let mut total_bytes_out = 0usize;
             let mut cmd_count = 0u32;
 
             loop {
-                match pipe.read(&mut buf).await {
-                    Ok(0) => {
+                match read_ipc_frame(&mut pipe, MAX_IPC_MESSAGE_BYTES).await {
+                    FrameReadResult::Eof => {
                         let duration = connect_instant.elapsed();
                         info!(
                             target: "ipc",
                             conn_id,
+                            client_pid,
                             commands = cmd_count,
                             bytes_read = total_bytes_in,
                             bytes_written = total_bytes_out,
@@ -295,17 +435,28 @@ pub async fn run_ipc_server(state: IpcSharedState) -> Result<()> {
                         );
                         break;
                     }
-                    Ok(n) => {
+                    FrameReadResult::Oversized => {
+                        warn!(target: "ipc", conn_id, client_pid, "IPC frame exceeded MAX_IPC_MESSAGE_BYTES ({})", MAX_IPC_MESSAGE_BYTES);
+                        let err_line = format!(
+                            "{{\"status\":\"error\",\"message\":\"IPC message exceeds {} bytes\"}}\n",
+                            MAX_IPC_MESSAGE_BYTES
+                        );
+                        let _ = pipe.write_all(err_line.as_bytes()).await;
+                        break;
+                    }
+                    FrameReadResult::Frame(bytes) => {
+                        let n = bytes.len();
                         total_bytes_in += n;
                         cmd_count += 1;
                         TOTAL_COMMANDS_DISPATCHED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let raw = String::from_utf8_lossy(&buf[..n]);
+                        let raw = String::from_utf8_lossy(&bytes);
                         let dispatch_start = std::time::Instant::now();
                         let response = dispatch_command(&raw, &state_ref);
                         let dispatch_micros = dispatch_start.elapsed().as_micros();
                         tracing::trace!(
                             target: "ipc",
                             conn_id,
+                            client_pid,
                             cmd_index = cmd_count,
                             request_bytes = n,
                             duration_us = dispatch_micros,
@@ -318,13 +469,13 @@ pub async fn run_ipc_server(state: IpcSharedState) -> Result<()> {
                             format!("{response}\n")
                         };
                         if let Err(e) = pipe.write_all(response_line.as_bytes()).await {
-                            warn!(target: "ipc", conn_id, "IPC write error: {e:?}");
+                            warn!(target: "ipc", conn_id, client_pid, "IPC write error: {e:?}");
                             break;
                         }
                         total_bytes_out += response_line.len();
                     }
-                    Err(e) => {
-                        warn!(target: "ipc", conn_id, "IPC pipe read error: {e:?}");
+                    FrameReadResult::IoError(e) => {
+                        warn!(target: "ipc", conn_id, client_pid, "IPC pipe read error: {e}");
                         break;
                     }
                 }
@@ -363,18 +514,8 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
             let snap = state.cache.get_snapshot();
             let free = (snap.memory_total_mb - snap.memory_used_mb).max(0.0);
 
-            // Sync DesktopWidgetWindow visibility with the widget_registry
-            let is_desktop_visible = state.desktop_window.is_visible();
-            let active_widgets = if let Ok(mut reg) = state.widget_registry.lock() {
-                let builtin_id = "aether.builtin.perf_monitor".to_string();
-                if is_desktop_visible {
-                    if !reg.contains(&builtin_id) {
-                        reg.push(builtin_id);
-                    }
-                } else {
-                    reg.retain(|id| id != &builtin_id);
-                }
-                reg.clone()
+            let active_widgets = if state.desktop_window.is_visible() {
+                state.widget_registry.lock().map_or(Vec::new(), |r| r.clone())
             } else {
                 Vec::new()
             };
@@ -408,6 +549,18 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
 
         ControlCommand::SetThemeMode { mode } => {
             info!("IPC: SetThemeMode → '{mode}'");
+            let mut schema = theme_engine::ThemeSchema::default();
+            if mode.eq_ignore_ascii_case("light") {
+                schema.colors.insert("theme.background".into(), "#F5F5F5E6".into());
+                schema.colors.insert("theme.text_primary".into(), "#0F0F0F".into());
+            } else {
+                schema.colors.insert("theme.background".into(), "#1E1E1EE6".into());
+                schema.colors.insert("theme.text_primary".into(), "#FFFFFF".into());
+            }
+            state.theme_store.hot_swap_schema(schema);
+            if mode.eq_ignore_ascii_case("system") {
+                state.theme_store.sync_windows_system_accent();
+            }
             serde_json::json!({ "status": "ok", "theme": mode }).to_string()
         }
 
@@ -459,26 +612,15 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
         ControlCommand::UnloadWidget { widget_id } => {
             info!("[WIDGET_LIFECYCLE] UNLOAD_REQUEST → '{widget_id}'");
             let mut remaining_count = 0;
+            let norm_query = widget_id.trim().to_ascii_lowercase().replace('-', "_");
 
-            let target_keywords: Vec<&str> = if widget_id.contains("weather") {
-                vec!["weather"]
-            } else if widget_id.contains("network") {
-                vec!["network"]
-            } else if widget_id.contains("ai") {
-                vec!["ai"]
-            } else if widget_id.contains("perf") {
-                vec!["perf"]
-            } else {
-                vec![widget_id.as_str()]
-            };
-
-            // Flexible removal matching exact ID, short ID, or keyword substring
             if let Ok(mut reg) = state.widget_registry.lock() {
                 reg.retain(|w| {
+                    let norm_w = w.to_ascii_lowercase().replace('-', "_");
                     let is_match = w == &widget_id
-                        || w.contains(&widget_id)
-                        || widget_id.contains(w)
-                        || target_keywords.iter().any(|kw| w.contains(kw));
+                        || norm_w == norm_query
+                        || (!norm_query.is_empty()
+                            && (norm_w.contains(&norm_query) || norm_query.contains(&norm_w)));
                     !is_match
                 });
                 remaining_count = reg.len();
@@ -554,16 +696,6 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
         ControlCommand::ToggleDesktopWidget => {
             info!("IPC: ToggleDesktopWidget requested.");
             let new_visible = state.desktop_window.toggle_visibility();
-            if let Ok(mut reg) = state.widget_registry.lock() {
-                let builtin_id = "aether.builtin.perf_monitor".to_string();
-                if new_visible {
-                    if !reg.contains(&builtin_id) {
-                        reg.push(builtin_id);
-                    }
-                } else {
-                    reg.retain(|id| id != &builtin_id);
-                }
-            }
             info!("Desktop widget window is now: {}", if new_visible { "visible" } else { "hidden" });
             serde_json::json!({
                 "status": "ok",
@@ -661,11 +793,13 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map(|d| d.as_millis() as u64)
                     .unwrap_or(0);
+                let active_widgets = state.widget_registry.lock().map_or(Vec::new(), |r| r.clone());
+                let accent = state.theme_store.resolve_color("theme.accent");
                 match mgr.create_snapshot(
                     &name,
                     serde_json::json!({"mode": "default"}),
-                    serde_json::json!({"widgets": ["perf_monitor"]}),
-                    serde_json::json!({"accent": "#0078D4"}),
+                    serde_json::json!({"widgets": active_widgets}),
+                    serde_json::json!({"accent": accent}),
                     now_ms,
                 ) {
                     Ok(snap) => serde_json::json!({ "status": "ok", "snapshot": snap }).to_string(),
@@ -976,16 +1110,35 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
 
         ControlCommand::GetAiPerformanceAdvice { widget_id } => {
             info!("IPC: GetAiPerformanceAdvice requested.");
-            let id = widget_id.unwrap_or_else(|| "perf_monitor".to_string());
+            let id = widget_id.unwrap_or_else(|| "aether.plugin.system_pulse".to_string());
             let recs = AiPerformanceAdvisor::analyze(&id, 18.5, 55.0, 1200);
             serde_json::json!({ "status": "ok", "recommendations": recs }).to_string()
         }
 
         ControlCommand::SearchMarketplace { query, category } => {
             info!("IPC: SearchMarketplace -> query='{}', category={:?}", query, category);
-            let _ = category;
             if let Ok(mkt) = state.marketplace.lock() {
-                let results = mkt.search(&query);
+                let mut results = mkt.search(&query);
+                if let Some(cat) = category.as_deref() {
+                    if !cat.trim().is_empty()
+                        && !cat.eq_ignore_ascii_case("all")
+                        && !cat.eq_ignore_ascii_case("all categories")
+                    {
+                        let cat_l = cat.to_ascii_lowercase();
+                        results.retain(|p| {
+                            let pkg_cat = if p.id.contains("pulse") {
+                                "monitoring"
+                            } else if p.id.contains("clock") {
+                                "productivity"
+                            } else if p.id.contains("notes") {
+                                "utilities"
+                            } else {
+                                "general"
+                            };
+                            pkg_cat == cat_l
+                        });
+                    }
+                }
                 serde_json::json!({ "status": "ok", "results": results }).to_string()
             } else {
                 serde_json::json!({ "status": "error", "message": "Failed to lock marketplace catalog" }).to_string()
@@ -1065,7 +1218,11 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
 
         ControlCommand::ResolveDesignTokens { theme_id } => {
             info!("IPC: ResolveDesignTokens -> theme_id={:?}", theme_id);
-            let tokens = theme_engine::DesignTokens::default();
+            let tokens = state
+                .theme_store
+                .snapshot_schema()
+                .tokens
+                .unwrap_or_default();
             serde_json::json!({ "status": "ok", "tokens": tokens }).to_string()
         }
 
@@ -1102,20 +1259,7 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
 
         ControlCommand::DiscoverWidgets { search_paths } => {
             info!("IPC: DiscoverWidgets requested.");
-            let is_desktop_visible = state.desktop_window.is_visible();
-            let loaded_ids = if let Ok(mut reg) = state.widget_registry.lock() {
-                let builtin_id = "aether.builtin.perf_monitor".to_string();
-                if is_desktop_visible {
-                    if !reg.contains(&builtin_id) {
-                        reg.push(builtin_id);
-                    }
-                } else {
-                    reg.retain(|id| id != &builtin_id);
-                }
-                reg.clone()
-            } else {
-                Vec::new()
-            };
+            let loaded_ids = state.widget_registry.lock().map_or(Vec::new(), |r| r.clone());
 
             let paths = if let Some(custom_paths) = search_paths {
                 custom_paths.into_iter().map(std::path::PathBuf::from).collect()
@@ -1383,7 +1527,11 @@ mod tests {
         IpcSharedState::new(
             cache,
             desktop_window,
-            vec!["aether.builtin.perf_monitor".to_string()],
+            vec![
+                "aether.plugin.system_pulse".to_string(),
+                "aether.plugin.focus_clock".to_string(),
+                "aether.plugin.quick_notes".to_string(),
+            ],
         )
     }
 
@@ -1397,13 +1545,13 @@ mod tests {
     #[test]
     fn test_dispatch_render_config_ipc_commands() {
         let state = make_state();
-        let get_cmd = r#"{"GetWidgetRenderConfig":{"widget_id":"perf_monitor"}}"#;
+        let get_cmd = r#"{"GetWidgetRenderConfig":{"widget_id":"aether.plugin.system_pulse"}}"#;
         let get_resp = dispatch_command(get_cmd, &state);
         assert!(get_resp.contains("config"), "resp: {get_resp}");
 
-        let set_cmd = r#"{"SetWidgetRenderConfig":{"widget_id":"perf_monitor","config_json":"{\"opacity\":0.5}"}}"#;
+        let set_cmd = r#"{"SetWidgetRenderConfig":{"widget_id":"aether.plugin.system_pulse","config_json":"{\"opacity\":0.5}"}}"#;
         let set_resp = dispatch_command(set_cmd, &state);
-        assert!(set_resp.contains("perf_monitor"), "resp: {set_resp}");
+        assert!(set_resp.contains("aether.plugin.system_pulse"), "resp: {set_resp}");
     }
 
     #[test]
@@ -1430,19 +1578,20 @@ mod tests {
         let wp_resp = dispatch_command(wp_cmd, &state);
         assert!(wp_resp.contains("palette"), "resp: {wp_resp}");
 
-        let mkt_cmd = r#"{"SearchMarketplace":{"query":"gpu"}}"#;
+        let mkt_cmd = r#"{"SearchMarketplace":{"query":"pulse"}}"#;
         let mkt_resp = dispatch_command(mkt_cmd, &state);
-        assert!(mkt_resp.contains("gpu-gauge"), "resp: {mkt_resp}");
+        assert!(mkt_resp.contains("system-pulse"), "resp: {mkt_resp}");
 
-        let mkt_cat_cmd = r#"{"SearchMarketplace":{"query":"gpu","category":"all"}}"#;
+        let mkt_cat_cmd = r#"{"SearchMarketplace":{"query":"","category":"Productivity"}}"#;
         let mkt_cat_resp = dispatch_command(mkt_cat_cmd, &state);
-        assert!(mkt_cat_resp.contains("gpu-gauge"), "resp: {mkt_cat_resp}");
+        assert!(mkt_cat_resp.contains("focus-clock"), "resp: {mkt_cat_resp}");
+        assert!(!mkt_cat_resp.contains("system-pulse"), "resp: {mkt_cat_resp}");
     }
 
     #[test]
     fn test_dispatch_dev_tools_ipc_commands() {
         let state = make_state();
-        let inspect_cmd = r#"{"InspectWidget":{"widget_id":"perf_w"}}"#;
+        let inspect_cmd = r#"{"InspectWidget":{"widget_id":"system_pulse"}}"#;
         let inspect_resp = dispatch_command(inspect_cmd, &state);
         assert!(inspect_resp.contains("report"), "resp: {inspect_resp}");
 
@@ -1450,7 +1599,7 @@ mod tests {
         let grid_resp = dispatch_command(grid_cmd, &state);
         assert!(grid_resp.contains("grid_enabled"), "resp: {grid_resp}");
 
-        let reload_cmd = r#"{"HotReloadWidget":{"widget_id":"perf_w"}}"#;
+        let reload_cmd = r#"{"HotReloadWidget":{"widget_id":"system_pulse"}}"#;
         let reload_resp = dispatch_command(reload_cmd, &state);
         assert!(reload_resp.contains("reloaded"), "resp: {reload_resp}");
     }
@@ -1460,7 +1609,9 @@ mod tests {
         let state = make_state();
         let resp = dispatch_command("\"GetStatus\"", &state);
         assert!(resp.contains("\"status\":\"ok\"") || resp.contains("\"status\": \"ok\""), "response: {resp}");
-        assert!(resp.contains("perf_monitor"), "should include builtin widget: {resp}");
+        assert!(resp.contains("aether.plugin.system_pulse"), "should include new plugin: {resp}");
+        assert!(resp.contains("aether.plugin.focus_clock"), "should include focus_clock: {resp}");
+        assert!(resp.contains("aether.plugin.quick_notes"), "should include quick_notes: {resp}");
     }
 
     #[test]
@@ -1558,16 +1709,11 @@ mod tests {
     #[test]
     fn test_dispatch_unload_widget_removes_from_registry() {
         let state = make_state();
-        {
-            let mut reg = state.widget_registry.lock().unwrap();
-            reg.push("aether.builtin.perf_monitor".to_string());
-        }
-        let cmd = r#"{"UnloadWidget":{"widget_id":"aether.builtin.perf_monitor"}}"#;
+        let cmd = r#"{"UnloadWidget":{"widget_id":"aether.plugin.system_pulse"}}"#;
         let resp = dispatch_command(cmd, &state);
         assert!(resp.contains("\"status\":\"ok\"") || resp.contains("\"status\": \"ok\""), "resp: {resp}");
         let reg = state.widget_registry.lock().unwrap();
-        // The widget should be fully removed (may have been added twice, both removed)
-        let count = reg.iter().filter(|w| *w == "aether.builtin.perf_monitor").count();
+        let count = reg.iter().filter(|w| *w == "aether.plugin.system_pulse").count();
         assert_eq!(count, 0, "widget should have been removed: {reg:?}");
     }
 
@@ -1613,8 +1759,10 @@ mod tests {
     fn test_ipc_shared_state_widget_registry_initial_values() {
         let state = make_state();
         let reg = state.widget_registry.lock().unwrap();
-        assert_eq!(reg.len(), 1);
-        assert_eq!(reg[0], "aether.builtin.perf_monitor");
+        assert_eq!(reg.len(), 3);
+        assert_eq!(reg[0], "aether.plugin.system_pulse");
+        assert_eq!(reg[1], "aether.plugin.focus_clock");
+        assert_eq!(reg[2], "aether.plugin.quick_notes");
     }
 
     #[test]
@@ -1713,6 +1861,45 @@ element_type = "text"
         let lint_resp = dispatch_command(&lint_cmd, &state);
         assert!(lint_resp.contains("\"passed\":true") || lint_resp.contains("\"passed\": true"), "resp: {lint_resp}");
         let _ = std::fs::remove_dir_all(&test_root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_ipc_owner_sddl_security_descriptor_parses_cleanly() {
+        use windows::Win32::Foundation::{LocalFree, HLOCAL};
+        let sd = parse_sddl_security_descriptor(IPC_PIPE_OWNER_SDDL)
+            .expect("Owner-only IPC SDDL must parse cleanly on Windows");
+        assert!(!sd.0.is_null());
+        unsafe {
+            let _ = LocalFree(HLOCAL(sd.0));
+        }
+    }
+
+    #[tokio::test]
+    async fn test_ipc_frame_reader_handles_multi_chunk_and_oversized_rejection() {
+        use tokio::io::AsyncWriteExt;
+
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        let big_payload = format!("{{\"cmd\":\"{}\"}}\n", "a".repeat(20_000));
+        let big_bytes = big_payload.clone().into_bytes();
+        tokio::spawn(async move {
+            for chunk in big_bytes.chunks(1500) {
+                writer.write_all(chunk).await.unwrap();
+            }
+        });
+
+        match read_ipc_frame(&mut reader, MAX_IPC_MESSAGE_BYTES).await {
+            FrameReadResult::Frame(bytes) => {
+                assert_eq!(bytes.len(), big_payload.trim_end().len());
+            }
+            other => panic!("Expected Frame, got {other:?}"),
+        }
+
+        let (mut writer2, mut reader2) = tokio::io::duplex(4096);
+        tokio::spawn(async move {
+            let _ = writer2.write_all(&vec![b'x'; 2048]).await;
+        });
+        assert_eq!(read_ipc_frame(&mut reader2, 512).await, FrameReadResult::Oversized);
     }
 }
 

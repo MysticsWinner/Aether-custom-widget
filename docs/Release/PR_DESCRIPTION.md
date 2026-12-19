@@ -325,6 +325,60 @@ Every architectural claim has been hardened, validated against the Windows runti
   - Wired `FR-019` (`LogSearchBox`, `Export`, `CommandHistoryBox`) into `DiagnosticsPage.xaml` / `.xaml.cs` and `FR-020` (`LockAllBtn`, `UnlockAllBtn`, `ResetAllOpacityBtn`) into `WidgetsPage.xaml` / `.xaml.cs`.
   - Exposed `EvaluateTelemetryAlerts`, `CheckNetworkFirewall`, `ValidateWidgetManifest`, and `LintWidgetDirectory` over `ControlCommand` / `DomainCommand` in `ipc_protocol`, dispatched them in `core_engine::ipc_server`, and added `aether widget lint` / `aether widget validate` CLI subcommands in `dev_tools::cli`.
   - Pruned all unused dependencies across 20 crate manifests for a **0-warning** `cargo check --workspace --all-targets` build, ignored `.ai/`, and rebuilt `%LOCALAPPDATA%\Aether\bin`.
-  - **Verified Final Baseline**: **518 / 518 tests passing** (**452 Rust backend + 66 C# WinUI 3 GUI MSTest**), 0 failures, 0 skipped.
+  - **Plugin & Theme Clean-Slate Reset + 3 Universal Plugins**:
+    - Deleted all 9 legacy widget crates (`perf_monitor_widget`, `weather_widget`, `network_monitor_widget`, `ai_assistant_widget`, `audio_visualizer_widget`, `hardware_pro_widget`, `dock_launcher_widget`, `weather_particles_widget`, `crypto_stocks_widget`) and removed all hardcoded named theme presets (`cyberpunk`, `minimalist`, `aero`, `forest`, `workstation`) in favor of the neutral `theme.default` fallback + dark/light/system mode.
+    - Created 3 new built-in plugin crates (`system_pulse_widget` / `aether.plugin.system_pulse`, `focus_clock_widget` / `aether.plugin.focus_clock`, `quick_notes_widget` / `aether.plugin.quick_notes`) using valid Schema A `widget.toml` manifests and wired them across Cargo workspace, `WidgetDiscoveryScanner`, `WidgetBuilder::lint_widget_directory`, `MarketplaceCatalog`, `PackageManager`, `core_engine` (IPC + `DesktopWidgetWindow` overlay cards), `DesktopProfile::default()`, `ai_engine`, `dashboard_tui`, and WinUI 3 GUI (`MarketplaceViewModel`, `WidgetsViewModel`, `AiComposerViewModel`, `DesignTokensViewModel`, `SecurityViewModel`, `SnapshotsViewModel`).
+    - Added end-to-end verification test `test_all_three_new_plugins_available_everywhere` in [`tests/workflow_verification_tests.rs`](file:///d:/Code/Aether-custom-widget/tests/workflow_verification_tests.rs) and `Test_MarketplaceViewModel_AllThreeNewPluginsPresent` in C# tests.
+  - **Verified Final Baseline**: **504 / 504 tests passing** (**437 Rust backend + 67 C# WinUI 3 GUI MSTest**), 0 failures, 0 skipped, 0 compilation warnings.
+
+---
+
+## 🔄 Changes Since Commit `b8759e4` (3-Plugin Reset, Security Hardening, Real Telemetry, CI/Release & Docs)
+
+### New Features
+- **3 Universal Built-in Plugins** (replacing all 9 legacy widget crates and hardcoded named theme presets in favor of neutral `theme.default` + Dark/Light/System mode):
+  - `system_pulse_widget` (`aether.plugin.system_pulse`, slug `system-pulse`, Monitoring)
+  - `focus_clock_widget` (`aether.plugin.focus_clock`, slug `focus-clock`, Productivity)
+  - `quick_notes_widget` (`aether.plugin.quick_notes`, slug `quick-notes`, Utilities)
+  - Wired across Cargo workspace (27 crates under `crates/` + `tests`), `WidgetDiscoveryScanner`, `WidgetBuilder::lint_widget_directory`, `MarketplaceCatalog`, `PackageManager`, `core_engine` IPC/overlay, `DesktopProfile::default()`, `ai_engine`, `dashboard_tui`, and WinUI 3 Dashboard ViewModels/XAML.
+- **Product-Grade `README.md` & Master Documentation Index ([`docs/README.md`](../README.md)):** Rewrote root README with PowerToys/Seelen-inspired product structure, Mermaid topology, active plugin specs, real `widget.toml` example, FAQ, and links to all **100** indexed documentation files under `docs/`.
+- **Dedicated Non-Completed Functional Requirements Register ([`docs/Project/NON_COMPLETED_REQUIREMENTS.md`](../Project/NON_COMPLETED_REQUIREMENTS.md)):** Tracks all **14 remaining non-completed / partial functional requirements** (`FR-NC-001`–`FR-NC-014`) separately from completed `FR-001`–`FR-027`.
+- **Comprehensive Regression & Security Test Suites:** Added 16 Rust tests in [`tests/regression_and_comprehensive_tests.rs`](../../tests/regression_and_comprehensive_tests.rs) and 8 C# tests in [`RegressionAndWorkflowTests.cs`](../../src_gui/CustomWidget.Dashboard.Tests/RegressionAndWorkflowTests.cs).
+
+### Bug Fixes & Security / Reliability Hardening (`FR-021` – `FR-027`)
+- **`FR-021` Lua 5.4 Sandbox (`crates/lua_runtime/src/lib.rs`):** Restricted stdlib to `TABLE | STRING | MATH | UTF8`, stripped `io`, `os`, `package`, `debug`, `dofile`, `loadfile`, `require`, `collectgarbage`, and enforced a default **16 MB** memory limit (`set_memory_limit_bytes`).
+- **`FR-022` IPC Named Pipe Hardening (`crates/core_engine/src/ipc_server.rs`, `NamedPipeClient.cs`):** Applied owner-only SDDL (`D:(A;;GA;;;OW)(A;;GA;;;BA)(A;;GA;;;SY)`), `reject_remote_clients(true)`, client PID validation via `GetNamedPipeClientProcessId`, `1 MiB` (Rust) / `2 MiB` (C#) multi-chunk newline/JSON framing, and newline-terminated C# requests.
+- **`FR-023` Async-Safe Atomic `AutoUpdater` (`crates/production_engine/src/auto_updater.rs`):** Added `check_for_updates_async` / `download_package_async` with HTTP timeouts, atomic `.tmp` write + rename, strict 64-hex SHA-256 validation, and safe OS-thread offloading when sync methods run inside Tokio.
+- **`FR-024` Installer Upgrade Fix (`crates/installer/src/main.rs`):** Replaced the stale `dest.exists()` skip blocking `dashboard_tui.exe` upgrades with per-run `deployed_targets` tracking and added `aether_dashboard.exe` mapping.
+- **`FR-025` Real Per-Core CPU (`crates/system_providers/src/providers/cpu_topology.rs`):** Replaced synthetic `sin()` waves with real `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` tick-delta calculations.
+- **`FR-026` Truthful WASAPI Metering (`crates/system_providers/src/providers/wasapi_audio.rs`):** Removed synthetic `sin()` FFT waves and the hardcoded `"Resonance (Synthwave Mix)"` track; added real COM `IAudioMeterInformation` peak metering and truthful `"Stopped"` media defaults.
+- **`FR-027` Truthful `CryptoFinancialProvider` (`crates/system_providers/src/providers/crypto_financial.rs`):** Removed hardcoded prices, added `is_live: bool`, and kept unpopulated slots zeroed until real quotes are supplied via `update_price`.
+
+### Quality of Life, CI/CD & Repository Hygiene
+- Added [`LICENSE`](../../LICENSE) (dual `MIT OR Apache-2.0`), [`SECURITY.md`](../../SECURITY.md), and [`.gitattributes`](../../.gitattributes).
+- Hardened [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (`concurrency`, `fail-fast: false`, `--all-targets`, `--test-threads=1`).
+- Hardened [`.github/workflows/release.yml`](../../.github/workflows/release.yml) into two stages (`build_release` → single `publish_release`) eliminating the parallel matrix tag-publish race condition and staging `LICENSE`/`SECURITY.md`.
+- Fixed `docs/Core/` case-sensitive GitHub links in `README.md` and `docs/README.md`.
+
+### Architecture & Design Updates
+- Reduced workspace widget surface from 9 legacy crates to 3 universal Schema A plugins (`system_pulse_widget`, `focus_clock_widget`, `quick_notes_widget`).
+- Standardized neutral `theme.default` fallback + Dark/Light/System mode toggling.
+- Rebuilt `graphify-out/` (`6272` nodes, `12159` edges, `336` communities).
+
+### Test Count Comparison
+| Metric | Previous (`b8759e4`) | Current | Delta |
+|---|---:|---:|---:|
+| Rust Backend & Integration Tests | 452 | **461** | +9 (net after deleting 9 legacy crates and adding 3 plugins + FR-021..027 + 16 regression tests) |
+| C# WinUI 3 GUI & SDK Tests | 66 | **76** | +10 |
+| **Total Automated Tests** | **518** | **537** | **+19** |
+| Compiler Warnings (`cargo check --all-targets` & `dotnet build`) | 0 | **0** | 0 |
+
+### Benchmarks, Release Build Dry Run & Security Review
+- **Release LTO Build (`x86_64-pc-windows-msvc`):** `cargo build --workspace --release --target x86_64-pc-windows-msvc` succeeded in `2m 20s` (full LTO, `codegen-units = 1`, `strip = true`, `panic = "abort"`):
+  - `core_engine.exe`: `4,046,848` bytes (stripped)
+  - `AetherSetup.exe`: `799,232` bytes (stripped)
+  - `aether-dashboard.exe`: `540,672` bytes (stripped)
+  - `aether-v0.7.0-x86_64-pc-windows-msvc.zip`: `2,568,738` bytes
+- **Security Summary:** Owner-only IPC SDDL, remote pipe rejection, PID verification, Lua stdlib stripping + 16 MB memory cap, strict 64-hex SHA-256 atomic update verification, and adversarial test coverage for path/null/UNC evasions, Ed25519/CIDv1 tamper rejection, audit chain integrity, and domain/rate-limit firewall rules.
 
 

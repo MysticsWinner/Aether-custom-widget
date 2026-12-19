@@ -66,13 +66,13 @@ pub struct OnnxSessionEngine {
 
 impl OnnxSessionEngine {
     /// Standard Intent Class Labels:
-    /// `0 = DarkTheme`, `1 = LightTheme`, `2 = ReloadAll`, `3 = GetStatus`, `4 = LoadWeatherWidget`.
+    /// `0 = DarkTheme`, `1 = LightTheme`, `2 = ReloadAll`, `3 = GetStatus`, `4 = LoadSystemPulseWidget`.
     pub const INTENT_LABELS: [&'static str; 5] = [
         "switch to dark mode",
         "switch to light mode",
         "reload all desktop widgets",
         "check system status",
-        "load weather widget",
+        "load system pulse widget",
     ];
 
     pub fn new(spec: OnnxModelSpec) -> Result<Self, String> {

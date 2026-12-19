@@ -12,9 +12,9 @@ impl PackageManagerBenchmark {
 
         let start = Instant::now();
         for _ in 0..count {
-            let _ = pm.install("weather-widget");
-            let _ = pm.install("spotify-widget");
-            let _ = pm.install("taskbar-plus");
+            let _ = pm.install("system-pulse");
+            let _ = pm.install("focus-clock");
+            let _ = pm.install("quick-notes");
         }
         let elapsed = start.elapsed();
 

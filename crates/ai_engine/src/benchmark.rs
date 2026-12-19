@@ -12,7 +12,7 @@ impl AiEngineBenchmark {
 
         for _ in 0..count {
             let _ = LayoutGenerator::generate_layout("4k desktop");
-            let _ = ThemeGenerator::generate_theme("cyberpunk neon");
+            let _ = ThemeGenerator::generate_theme("neutral workstation");
             let _ = WidgetGenerator::generate_widget("CPU monitor");
         }
         let elapsed = start.elapsed();

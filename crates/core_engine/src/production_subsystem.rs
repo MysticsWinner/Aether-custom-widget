@@ -16,13 +16,12 @@ impl ProductionSubsystem {
     }
 
     pub async fn run_diagnostics(&self) -> bool {
-        // The heavy / blocking operations are executed on a dedicated blocking thread pool.
-        // This avoids panics when called from within an async Tokio context.
+        let updater = AutoUpdater::new(env!("CARGO_PKG_VERSION"));
+        let _ = updater.check_for_updates_async().await;
+
         tokio::task::spawn_blocking(move || {
             let audit_report = SecurityAuditor::run_security_audit();
             let stress = StressTestingHarness::run_stress_test(100, 100);
-            let updater = AutoUpdater::new(env!("CARGO_PKG_VERSION"));
-            let _ = updater.check_for_updates();
             let docs = DocumentationPortal::build_portal();
             audit_report.overall_passed && stress && docs
         })

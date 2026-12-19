@@ -41,10 +41,8 @@
                 <ComboBox x:Name="CategoryCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="CategoryCombo_SelectionChanged">
                     <ComboBoxItem Content="All Categories" />
                     <ComboBoxItem Content="Monitoring" />
-                    <ComboBoxItem Content="Utilities" />
-                    <ComboBoxItem Content="Media" />
-                    <ComboBoxItem Content="Clock" />
                     <ComboBoxItem Content="Productivity" />
+                    <ComboBoxItem Content="Utilities" />
                 </ComboBox>
             </Grid>
 

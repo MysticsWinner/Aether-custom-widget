@@ -82,7 +82,7 @@ mod tests {
         gpo.insert("ForceSafeMode".to_string(), "1".to_string());
         gpo.insert(
             "BlockedWidgets".to_string(),
-            "crypto_stocks_widget;untrusted_widget".to_string(),
+            "legacy_widget;untrusted_widget".to_string(),
         );
         gpo.insert(
             "AllowedCapabilities".to_string(),
@@ -92,7 +92,7 @@ mod tests {
         engine.sync_from_ad_gpo_registry_values(&gpo).unwrap();
         assert!(!engine.policy().allow_marketplace);
         assert!(engine.policy().force_safe_mode);
-        assert!(!engine.is_widget_allowed("crypto_stocks_widget"));
+        assert!(!engine.is_widget_allowed("legacy_widget"));
         assert!(engine.is_capability_allowed("telemetry.read"));
         assert!(!engine.is_capability_allowed("network.http"));
 

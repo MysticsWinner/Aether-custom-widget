@@ -51,11 +51,12 @@ public class MarketplaceViewModelTests
     {
         await _viewModel.LoadCatalogAsync();
         int total = _viewModel.FilteredPackages.Count;
+        Assert.AreEqual(3, total, "Catalog must expose all 3 new Aether plugins.");
 
-        _viewModel.SearchQuery = "Cyberpunk";
+        _viewModel.SearchQuery = "Pulse";
 
         Assert.IsTrue(_viewModel.FilteredPackages.Count < total, "Filtered count should be less than total when search query is applied.");
-        Assert.AreEqual("Cyberpunk Performance Matrix", _viewModel.FilteredPackages[0].Name);
+        Assert.AreEqual("System Pulse Telemetry", _viewModel.FilteredPackages[0].Name);
     }
 
     [TestMethod]
@@ -63,10 +64,20 @@ public class MarketplaceViewModelTests
     {
         await _viewModel.LoadCatalogAsync();
 
-        _viewModel.SelectedCategory = "Media";
+        _viewModel.SelectedCategory = "Productivity";
 
-        Assert.AreEqual(1, _viewModel.FilteredPackages.Count, "Only 1 package should match Media category.");
-        Assert.AreEqual("Spectra Audio Visualizer", _viewModel.FilteredPackages[0].Name);
+        Assert.AreEqual(1, _viewModel.FilteredPackages.Count, "Only 1 package should match Productivity category.");
+        Assert.AreEqual("Focus Clock & Pomodoro", _viewModel.FilteredPackages[0].Name);
+    }
+
+    [TestMethod]
+    public async Task Test_MarketplaceViewModel_AllThreeNewPluginsPresent()
+    {
+        await _viewModel.LoadCatalogAsync();
+        var ids = _viewModel.FilteredPackages.Select(p => p.Id).ToList();
+        CollectionAssert.Contains(ids, "aether.plugin.system_pulse");
+        CollectionAssert.Contains(ids, "aether.plugin.focus_clock");
+        CollectionAssert.Contains(ids, "aether.plugin.quick_notes");
     }
 
     [TestMethod]
@@ -100,15 +111,15 @@ public class MarketplaceViewModelTests
     public async Task Test_MarketplaceViewModel_LoadCatalog_ParsesLiveIpcJsonResponse()
     {
         var stubIpc = new StubMarketplaceIpcService(
-            "{\"status\":\"ok\",\"results\":[{\"id\":\"gpu-gauge\",\"name\":\"Live GPU Telemetry Gauge\",\"version\":\"2.5.0\",\"author\":\"KernelLab\",\"category\":\"Monitoring\",\"rating\":4.95,\"downloads\":4200,\"verified\":true,\"description\":\"Direct3D VRAM tracker\"}]}");
+            "{\"status\":\"ok\",\"results\":[{\"id\":\"system-pulse\",\"name\":\"System Pulse Telemetry\",\"version\":\"1.0.0\",\"author\":\"Aether Platform\",\"category\":\"Monitoring\",\"rating\":4.9,\"downloads\":1200,\"verified\":true,\"description\":\"Live CPU/GPU/RAM pulse monitor\"}]}");
         var vm = new MarketplaceViewModel(stubIpc);
 
         await vm.LoadCatalogAsync();
 
         Assert.AreEqual(1, vm.FilteredPackages.Count);
-        Assert.AreEqual("gpu-gauge", vm.FilteredPackages[0].Id);
-        Assert.AreEqual("Live GPU Telemetry Gauge", vm.FilteredPackages[0].Name);
-        Assert.AreEqual(4200, vm.FilteredPackages[0].Downloads);
+        Assert.AreEqual("system-pulse", vm.FilteredPackages[0].Id);
+        Assert.AreEqual("System Pulse Telemetry", vm.FilteredPackages[0].Name);
+        Assert.AreEqual(1200, vm.FilteredPackages[0].Downloads);
         Assert.IsTrue(vm.StatusMessage.Contains("engine IPC"));
     }
 

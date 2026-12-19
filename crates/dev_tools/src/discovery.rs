@@ -90,13 +90,24 @@ mod tests {
     fn test_widget_discovery_scanner_scans_workspace() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
         let search_paths = vec![root];
-        let loaded = vec!["aether.builtin.perf_monitor".to_string()];
+        let loaded = vec![
+            "aether.plugin.system_pulse".to_string(),
+            "aether.plugin.focus_clock".to_string(),
+            "aether.plugin.quick_notes".to_string(),
+        ];
 
         let discovered = WidgetDiscoveryScanner::scan_directories(&search_paths, &loaded);
-        assert!(!discovered.is_empty(), "Should discover built-in widget manifests in crates/");
+        assert_eq!(
+            discovered.len(),
+            3,
+            "Workspace must discover exclusively the 3 new plugins, found: {:?}",
+            discovered.iter().map(|d| &d.id).collect::<Vec<_>>()
+        );
 
-        let perf_widget = discovered.iter().find(|w| w.id == "aether.builtin.perf_monitor");
-        assert!(perf_widget.is_some());
-        assert!(perf_widget.unwrap().is_loaded);
+        for id in &loaded {
+            let found = discovered.iter().find(|w| &w.id == id);
+            assert!(found.is_some(), "Missing plugin {id}");
+            assert!(found.unwrap().is_loaded);
+        }
     }
 }

@@ -1,0 +1,30 @@
+[metadata]
+id = "aether.plugin.focus_clock"
+name = "Focus Clock & Pomodoro"
+version = "1.0.0"
+author = "Aether Platform"
+update_interval_ms = 500
+
+[layout]
+width = 320.0
+height = 180.0
+padding = 16.0
+gap = 8.0
+dock = "top_center"
+
+[[elements]]
+id = "clock_time"
+element_type = "text"
+font_size = 28.0
+color_token = "theme.text_primary"
+
+[[elements]]
+id = "pomodoro_phase"
+element_type = "text"
+font_size = 13.0
+color_token = "theme.accent"
+
+[[elements]]
+id = "pomodoro_progress"
+element_type = "progress_bar"
+color_token = "theme.accent"

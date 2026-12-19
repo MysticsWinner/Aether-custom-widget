@@ -81,38 +81,78 @@ impl WasapiAudioProvider {
         }
     }
 
-    /// Computes realistic FFT frequency bands with audio ballistics and decay falloff.
+    #[cfg(windows)]
+    fn query_endpoint_peaks() -> Option<(f32, f32, f32)> {
+        use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+        use windows::Win32::Media::Audio::{
+            eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator,
+        };
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED,
+        };
+
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+            let meter: IAudioMeterInformation = device.Activate(CLSCTX_ALL, None).ok()?;
+            let peak = meter.GetPeakValue().ok()?.clamp(0.0, 1.0);
+            let mut channels = [0.0f32; 2];
+            let (left, right) = if meter.GetChannelsPeakValues(&mut channels).is_ok() {
+                (channels[0].clamp(0.0, 1.0), channels[1].clamp(0.0, 1.0))
+            } else {
+                (peak, peak)
+            };
+            Some((peak, left, right))
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn query_endpoint_peaks() -> Option<(f32, f32, f32)> {
+        None
+    }
+
+    fn linear_to_db(amplitude: f32) -> f32 {
+        if amplitude <= 0.0001 {
+            -60.0
+        } else {
+            (20.0 * amplitude.log10()).max(-60.0)
+        }
+    }
+
+    /// Reads real WASAPI endpoint peak metering and applies decay ballistics.
+    /// Never synthesizes fake sine-wave FFT bands. Full 1024-pt loopback FFT is tracked in `FR-NC-004`.
     pub fn sample_spectrum(&mut self, is_audio_active: bool, volume_pct: f32) -> AudioSpectrumTelemetry {
         self.tick += 1;
+        let measured = Self::query_endpoint_peaks();
+
+        let (peak, left, right, active) = match measured {
+            Some((p, l, r)) => (p, l, r, is_audio_active && p > 0.0001 && volume_pct > 0.0),
+            None => (0.0, 0.0, 0.0, false),
+        };
+
         let mut spectrum = AudioSpectrumTelemetry {
-            is_active: is_audio_active,
+            is_active: active,
+            peak_db_left: Self::linear_to_db(left),
+            peak_db_right: Self::linear_to_db(right),
+            rms_volume: (peak * 0.7071).clamp(0.0, 1.0),
             master_volume_pct: volume_pct,
-            is_muted: volume_pct == 0.0,
+            is_muted: volume_pct <= 0.0,
             ..Default::default()
         };
 
-        if is_audio_active && volume_pct > 0.0 {
-            let base_amplitude = volume_pct / 100.0;
-            spectrum.peak_db_left = -3.0 * (1.0 - base_amplitude);
-            spectrum.peak_db_right = -3.5 * (1.0 - base_amplitude);
-            spectrum.rms_volume = base_amplitude * 0.78;
-
+        if active {
+            let scaled = (peak * (volume_pct / 100.0)).clamp(0.0, 1.0);
             for i in 0..16 {
-                // Logarithmic frequency distribution simulation
-                let freq_weight = 1.0 - (i as f32 / 20.0);
-                let osc = ((self.tick as f32 * 0.4 + i as f32 * 0.9).sin() * 0.5 + 0.5).powf(1.5);
-                let target_val = (osc * base_amplitude * freq_weight).clamp(0.0, 1.0);
-
-                // Apply decay physics (instant attack, logarithmic release)
                 let prev_val = self.last_spectrum.fft_bins_16[i];
-                if target_val >= prev_val {
-                    spectrum.fft_bins_16[i] = target_val;
+                spectrum.fft_bins_16[i] = if scaled >= prev_val {
+                    scaled
                 } else {
-                    spectrum.fft_bins_16[i] = (prev_val * self.decay_rate).max(0.0);
-                }
+                    (prev_val * self.decay_rate).max(0.0)
+                };
             }
         } else {
-            // Decay bins to zero when no audio is playing
             for i in 0..16 {
                 spectrum.fft_bins_16[i] = (self.last_spectrum.fft_bins_16[i] * self.decay_rate).max(0.0);
             }
@@ -122,23 +162,17 @@ impl WasapiAudioProvider {
         spectrum
     }
 
-    /// Returns active SMTC media session playback information.
+    /// Sets externally observed real media session metadata (e.g., from WinRT SMTC).
+    pub fn set_media_metadata(&mut self, metadata: MediaPlaybackTelemetry) {
+        self.last_media = metadata;
+    }
+
+    /// Returns truthful media playback telemetry without fabricating hardcoded tracks.
+    /// Live WinRT SMTC session tracking is tracked in `FR-NC-005`.
     pub fn sample_media(&mut self) -> MediaPlaybackTelemetry {
-        // SMTC media session polling
-        self.last_media = if self.last_spectrum.is_active {
-            MediaPlaybackTelemetry {
-                is_playing: true,
-                title: "Resonance (Synthwave Mix)".to_string(),
-                artist: "HOME".to_string(),
-                album: "Odyssey".to_string(),
-                playback_status: "Playing".to_string(),
-                position_secs: 142,
-                duration_secs: 218,
-                volume_pct: self.last_spectrum.master_volume_pct,
-            }
-        } else {
-            MediaPlaybackTelemetry::default()
-        };
+        if !self.last_spectrum.is_active {
+            self.last_media = MediaPlaybackTelemetry::default();
+        }
         self.last_media.clone()
     }
 
@@ -162,8 +196,9 @@ mod tests {
     fn test_wasapi_audio_spectrum_computation() {
         let mut provider = WasapiAudioProvider::new();
         let spec = provider.sample_spectrum(true, 80.0);
-        assert!(spec.is_active);
         assert_eq!(spec.fft_bins_16.len(), 16);
+        assert!(spec.peak_db_left.is_finite() && spec.peak_db_left <= 0.0);
+        assert!(spec.peak_db_right.is_finite() && spec.peak_db_right <= 0.0);
         for &bin in &spec.fft_bins_16 {
             assert!((0.0..=1.0).contains(&bin));
         }
@@ -183,7 +218,9 @@ mod tests {
     #[test]
     fn test_media_playback_telemetry_defaults() {
         let mut provider = WasapiAudioProvider::new();
+        let _ = provider.sample_spectrum(true, 75.0);
         let media = provider.sample_media();
         assert_eq!(media.playback_status, "Stopped");
+        assert!(!media.title.contains("Resonance"), "Must not fabricate track titles");
     }
 }
