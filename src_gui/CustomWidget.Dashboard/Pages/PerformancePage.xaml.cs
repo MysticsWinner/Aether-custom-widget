@@ -1,5 +1,6 @@
 // Copyright (c) Aether Platform. Licensed under the MIT License.
 
+using System;
 using CustomWidget.Dashboard.Services;
 using CustomWidget.Dashboard.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,7 +11,7 @@ namespace CustomWidget.Dashboard.Pages;
 
 /// <summary>
 /// Performance page — real-time hardware telemetry charts backed by LiveChartsCore.
-/// All data is REAL — sourced from the Rust daemon's SharedTelemetryCache.
+/// Cached page lifecycle restarts refresh timer cleanly on return navigation (FR-040).
 /// </summary>
 public sealed partial class PerformancePage : Page
 {
@@ -43,16 +44,22 @@ public sealed partial class PerformancePage : Page
         // Update stat labels
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _refreshTimer.Tick += RefreshStats;
-        _refreshTimer.Start();
+
+        this.Loaded += (_, _) =>
+        {
+            RefreshStats(null, EventArgs.Empty);
+            if (!_refreshTimer.IsEnabled)
+                _refreshTimer.Start();
+            DashboardLogger.Debug(LogSource, "PerformancePage loaded & timer started");
+        };
 
         this.Unloaded += (_, _) =>
         {
             _refreshTimer.Stop();
-            _vm.Dispose();
-            DashboardLogger.Debug(LogSource, "PerformancePage unloaded and ViewModel disposed");
+            DashboardLogger.Debug(LogSource, "PerformancePage unloaded & timer paused");
         };
 
-        DashboardLogger.Debug(LogSource, "PerformancePage loaded");
+        DashboardLogger.Debug(LogSource, "PerformancePage constructed");
     }
 
     private void RefreshStats(object? sender, object e)

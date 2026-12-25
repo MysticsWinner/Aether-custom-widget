@@ -127,6 +127,12 @@ public partial class App : Application
         services.AddSingleton<WidgetSettingsService>();
         services.AddSingleton<IWidgetSettingsService>(sp => sp.GetRequiredService<WidgetSettingsService>());
 
+        services.AddSingleton<ThemeManagerService>();
+        services.AddSingleton<IThemeManagerService>(sp => sp.GetRequiredService<ThemeManagerService>());
+
+        services.AddSingleton<ResidueCleanupService>();
+        services.AddSingleton<IResidueCleanupService>(sp => sp.GetRequiredService<ResidueCleanupService>());
+
         // ── ViewModels (transient — new instance per page navigation) ──
         services.AddTransient<OverviewViewModel>();
         services.AddTransient<WidgetsViewModel>();

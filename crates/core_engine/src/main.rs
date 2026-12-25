@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::io::Write;
+use std::sync::{Arc, Mutex};
 use anyhow::Result;
 use ai_engine::AiEngineBenchmark;
 use cloud_sync::CloudSyncBenchmark;
@@ -17,10 +18,74 @@ use widget_sdk::SdkBenchmark;
 use tokio::time::{interval, Duration};
 use tracing::info;
 
+/// Dual tracing writer forwarding structured engine logs to both stdout and `logs/engine.log` (FR-071).
+#[derive(Clone)]
+struct DualEngineLogWriter {
+    file: Option<Arc<Mutex<std::fs::File>>>,
+}
+
+impl DualEngineLogWriter {
+    fn open_default() -> Self {
+        let log_dir = std::env::current_dir()
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join("logs");
+        let file = std::fs::create_dir_all(&log_dir)
+            .ok()
+            .and_then(|_| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(log_dir.join("engine.log"))
+                    .ok()
+            })
+            .map(|f| Arc::new(Mutex::new(f)));
+        Self { file }
+    }
+}
+
+struct DualEngineLogGuard {
+    file: Option<Arc<Mutex<std::fs::File>>>,
+}
+
+impl Write for DualEngineLogGuard {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = std::io::stdout().write_all(buf);
+        if let Some(ref f) = self.file {
+            if let Ok(mut guard) = f.lock() {
+                let _ = guard.write_all(buf);
+            }
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let _ = std::io::stdout().flush();
+        if let Some(ref f) = self.file {
+            if let Ok(mut guard) = f.lock() {
+                let _ = guard.flush();
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for DualEngineLogWriter {
+    type Writer = DualEngineLogGuard;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        DualEngineLogGuard {
+            file: self.file.clone(),
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    // ── 1. Logging subscriber ────────────────────────────────────────────────
+    // ── 1. Logging subscriber (stdout + logs/engine.log — FR-071) ────────────
+    let dual_writer = DualEngineLogWriter::open_default();
     tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(dual_writer)
         .with_env_filter(
             tracing_subscriber::EnvFilter::from_default_env()
                 .add_directive("core_engine=info".parse()?)

@@ -1,5 +1,7 @@
 // Copyright (c) Aether Platform. Licensed under the MIT License.
 
+using System;
+using System.Linq;
 using CustomWidget.Dashboard.Models;
 using CustomWidget.Dashboard.Services;
 using CustomWidget.Dashboard.ViewModels;
@@ -12,13 +14,15 @@ using Windows.Storage.Pickers;
 namespace CustomWidget.Dashboard.Pages;
 
 /// <summary>
-/// Widgets management page — auto-discovers plugins from folders and provides 1-click loading/unloading and per-widget settings.
+/// Widgets management page — auto-discovers plugins from folders and provides 1-click loading/unloading,
+/// manifest validation, hot-reload, inspector, and per-widget settings (FR-048..FR-055).
 /// </summary>
 public sealed partial class WidgetsPage : Page
 {
     private const string LogSource = "WidgetsPage";
     private readonly WidgetsViewModel _vm;
     private readonly DispatcherTimer _refreshTimer;
+    private DateTime _suppressFlyoutHandlersUntil = DateTime.MinValue;
 
     public WidgetsPage()
     {
@@ -31,15 +35,28 @@ public sealed partial class WidgetsPage : Page
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _refreshTimer.Tick += RefreshUI;
-        _refreshTimer.Start();
+
+        this.Loaded += (_, _) =>
+        {
+            _vm.RefreshRunningWidgets();
+            RefreshUI(null, EventArgs.Empty);
+            if (!_refreshTimer.IsEnabled)
+                _refreshTimer.Start();
+            if (_vm.DiscoveredWidgets.Count == 0)
+            {
+                _ = _vm.DiscoverWidgetsAsync();
+            }
+            DashboardLogger.Debug(LogSource, "WidgetsPage loaded & timer started");
+        };
 
         this.Unloaded += (_, _) =>
         {
             _refreshTimer.Stop();
-            DashboardLogger.Debug(LogSource, "WidgetsPage unloaded");
+            DashboardLogger.Debug(LogSource, "WidgetsPage unloaded & timer paused");
         };
 
-        DashboardLogger.Debug(LogSource, "WidgetsPage loaded");
+        RefreshUI(null, EventArgs.Empty);
+        DashboardLogger.Debug(LogSource, "WidgetsPage constructed");
     }
 
     private void RefreshUI(object? sender, object e)
@@ -53,10 +70,17 @@ public sealed partial class WidgetsPage : Page
         RunningList.Visibility = _vm.Widgets.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void QuickSettingsFlyout_Opened(object? sender, object e)
+    {
+        // Guard against initial binding-hydration events firing Slider.ValueChanged / ToggleSwitch.Toggled (FR-052)
+        _suppressFlyoutHandlersUntil = DateTime.UtcNow.AddMilliseconds(250);
+    }
+
     private async void DiscoverBtn_Click(object sender, RoutedEventArgs e)
     {
         DashboardLogger.Info(LogSource, "Discover Widgets clicked");
         await _vm.DiscoverWidgetsAsync();
+        RefreshUI(null, EventArgs.Empty);
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -70,6 +94,7 @@ public sealed partial class WidgetsPage : Page
         {
             DashboardLogger.Info(LogSource, $"Toggle widget load clicked for '{widget.Name}' (Loaded={widget.IsLoaded})");
             await _vm.ToggleWidgetLoadCommand.ExecuteAsync(widget);
+            RefreshUI(null, EventArgs.Empty);
         }
     }
 
@@ -82,14 +107,14 @@ public sealed partial class WidgetsPage : Page
             picker.FileTypeFilter.Add(".toml");
             picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
 
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.Current
-                .GetType().GetProperty("_mainWindow",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-                ?.GetValue(App.Current) as Window);
-
-            if (hwnd != IntPtr.Zero)
+            // FR-052 Fix: use public App.Current.MainWindow instead of broken private property reflection
+            if (App.Current.MainWindow is Window mainWin)
             {
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(mainWin);
+                if (hwnd != IntPtr.Zero)
+                {
+                    WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+                }
             }
 
             var file = await picker.PickSingleFileAsync();
@@ -158,6 +183,8 @@ public sealed partial class WidgetsPage : Page
 
     private void OpacitySlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
+        if (DateTime.UtcNow < _suppressFlyoutHandlersUntil) return;
+        if (Math.Abs(e.NewValue - e.OldValue) < 0.001) return;
         if (sender is Slider slider && slider.Tag is string widgetId)
         {
             _ = _vm.SetOpacityCommand.ExecuteAsync((widgetId, e.NewValue));
@@ -166,8 +193,11 @@ public sealed partial class WidgetsPage : Page
 
     private void EnableToggle_Toggled(object sender, RoutedEventArgs e)
     {
+        if (DateTime.UtcNow < _suppressFlyoutHandlersUntil) return;
         if (sender is ToggleSwitch ts && ts.Tag is string widgetId)
         {
+            var existing = _vm.Widgets.Concat(_vm.DiscoveredWidgets).FirstOrDefault(w => w.Id == widgetId);
+            if (existing is not null && existing.Enabled == ts.IsOn) return;
             DashboardLogger.Info(LogSource, $"Enable toggle: '{widgetId}' -> {ts.IsOn}");
             _ = _vm.ToggleEnableDisableCommand.ExecuteAsync(widgetId);
         }
@@ -175,10 +205,62 @@ public sealed partial class WidgetsPage : Page
 
     private void LockToggle_Toggled(object sender, RoutedEventArgs e)
     {
+        if (DateTime.UtcNow < _suppressFlyoutHandlersUntil) return;
         if (sender is ToggleSwitch ts && ts.Tag is string widgetId)
         {
+            var existing = _vm.Widgets.Concat(_vm.DiscoveredWidgets).FirstOrDefault(w => w.Id == widgetId);
+            if (existing is not null && existing.IsLocked == ts.IsOn) return;
             DashboardLogger.Info(LogSource, $"Lock toggle: '{widgetId}' -> {ts.IsOn}");
             _ = _vm.ToggleWidgetLockCommand.ExecuteAsync(widgetId);
+        }
+    }
+
+    private async void ValidateManifest_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string manifestPath)
+        {
+            await _vm.ValidateManifestAsync(manifestPath);
+            StatusText.Text = _vm.StatusMessage;
+        }
+    }
+
+    private async void InspectWidget_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string widgetId)
+        {
+            string report = await _vm.InspectWidgetAsync(widgetId);
+            StatusText.Text = _vm.StatusMessage;
+            if (!string.IsNullOrWhiteSpace(report))
+            {
+                var dialog = new ContentDialog
+                {
+                    Title = $"Widget Inspector — {widgetId}",
+                    Content = new ScrollViewer
+                    {
+                        MaxHeight = 320,
+                        Content = new TextBlock
+                        {
+                            Text = report,
+                            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+                            FontSize = 12,
+                            TextWrapping = TextWrapping.Wrap,
+                            IsTextSelectionEnabled = true,
+                        }
+                    },
+                    CloseButtonText = "Close",
+                    XamlRoot = this.XamlRoot,
+                };
+                await dialog.ShowAsync();
+            }
+        }
+    }
+
+    private async void HotReloadWidget_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string widgetId)
+        {
+            await _vm.HotReloadWidgetAsync(widgetId);
+            StatusText.Text = _vm.StatusMessage;
         }
     }
 
@@ -197,10 +279,10 @@ public sealed partial class WidgetsPage : Page
         {
             var panel = new StackPanel { Spacing = 12 };
             panel.Children.Add(new TextBlock { Text = $"Widget ID: {widget.Id}", FontWeight = Microsoft.UI.Text.FontWeights.Bold });
-            panel.Children.Add(new TextBlock { Text = $"Manifest Path: {widget.ManifestPath}" });
+            panel.Children.Add(new TextBlock { Text = $"Manifest Path: {widget.ManifestPath}", TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(new TextBlock { Text = $"Update Interval: {widget.UpdateIntervalMs} ms" });
             panel.Children.Add(new TextBlock { Text = $"Target FPS: {widget.TargetFps}" });
-            panel.Children.Add(new TextBlock { Text = $"Description: {widget.Description}" });
+            panel.Children.Add(new TextBlock { Text = $"Description: {widget.Description}", TextWrapping = TextWrapping.Wrap });
 
             var dialog = new ContentDialog
             {

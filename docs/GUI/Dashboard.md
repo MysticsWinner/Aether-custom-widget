@@ -4,7 +4,7 @@
 **Audience**: Application Developers, UI Designers, Users.  
 **Prerequisites**: [IPC_PROTOCOL.md](../Architecture/IPC_PROTOCOL.md).  
 **Related Documents**: [TUI.md](TUI.md), [Settings.md](Settings.md).  
-**Last Updated**: 2026-08-07  
+**Last Updated**: 2026-12-25  
 **Status**: Active / GUI App  
 **Owner**: Desktop Application Team  
 
@@ -13,12 +13,14 @@
 ## 1. Features & Capabilities
 
 - **Live Telemetry Gauges**: Real-time CPU, GPU, RAM, Network, Volume, and Battery meters.
-- **Widget Manager**: One-click Load, Unload, Lock, and Position tuning.
-- **Marketplace Hub**: Search, filter, and install cryptographically signed widget packages (`.cwp`) with Ed25519 signature validation.
-- **Snapshots & Recovery Hub**: Create, list, restore, export, and delete transactional system configuration snapshots.
-- **Security & Sandbox Visualizer**: Real-time AppContainer process boundary monitor, active capability tokens, Job Object resource limits, and audit logs.
+- **Dynamic Multi-Theme Engine (`IThemeManagerService`)**: Extensible WCAG 2.1 AA/AAA theme registry (`Dark`, `Light`, `System`, `Nord`, `High Contrast`, plus runtime code/JSON registration) that updates native WinUI 3 control polarity, live `SolidColorBrush` resources across all 13 cached pages, LiveChartsCore axes, and titlebar caption colors immediately.
+- **Services & Live Engine Diagnostics**: Displays live running state, remote IPC PID, uptime, launch origin (External `launch.ps1` vs Managed), engine version, IPC connection/command metrics, and all 9 subsystem health indicators.
+- **Widget Manager**: Fast targeted manifest auto-discovery, observable one-click Load/Unload, Lock, Opacity, Manifest Validation, Widget Inspector, Hot-Reload, Batch Controls, and 2D Visual Canvas Editor.
+- **Marketplace Hub (Preview / Under Development)**: Displays an explicit Under Development preview page outlining upcoming Ed25519 signed `.cwp` distribution, dependency resolution, and ratings roadmap while local plugin management runs in the Widgets pane.
+- **Snapshots & Recovery Hub**: Create (with engine-assigned IDs), list, restore, export, import, and delete transactional system configuration snapshots.
+- **Security & Sandbox Visualizer**: Real-time AppContainer process boundary monitor, active capability tokens, Job Object resource limits, live `VerifyAuditChain` cryptographic verification, firewall/alert IPC probes, and audit logs.
 - **Render Config Panel**: Opacity sliders, glass blur selection, background color picker, display target pinning.
-- **Log Viewer**: Integrated log file browser for `logs/engine.log` and `logs/dashboard.log`.
+- **Diagnostics Hub & Zero-Residue Hygiene**: Integrated theme-aware log viewer for `logs/engine.log` and `logs/dashboard.log`, rolling size-capped `DashboardLogger`, live IPC console with history, manual GC triggers, and `IResidueCleanupService` temporary-artifact audits.
 
 ---
 

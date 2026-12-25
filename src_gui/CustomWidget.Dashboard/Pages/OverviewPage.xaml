@@ -59,7 +59,7 @@
                                    FontWeight="Bold" Foreground="{StaticResource AetherCpuBrush}" />
                         <ProgressBar x:Name="CpuBar" Value="0" Maximum="100" Height="6"
                                      Foreground="{StaticResource AetherCpuBrush}"
-                                     Background="#1AFFFFFF" CornerRadius="3" />
+                                     Background="{StaticResource AetherProgressTrackBrush}" CornerRadius="3" />
                     </StackPanel>
                 </Border>
 
@@ -75,7 +75,7 @@
                                    FontWeight="Bold" Foreground="{StaticResource AetherGpuBrush}" />
                         <ProgressBar x:Name="GpuBar" Value="0" Maximum="100" Height="6"
                                      Foreground="{StaticResource AetherGpuBrush}"
-                                     Background="#1AFFFFFF" CornerRadius="3" />
+                                     Background="{StaticResource AetherProgressTrackBrush}" CornerRadius="3" />
                     </StackPanel>
                 </Border>
 
@@ -91,7 +91,7 @@
                                    FontWeight="Bold" Foreground="{StaticResource AetherRamBrush}" />
                         <ProgressBar x:Name="RamBar" Value="0" Maximum="100" Height="6"
                                      Foreground="{StaticResource AetherRamBrush}"
-                                     Background="#1AFFFFFF" CornerRadius="3" />
+                                     Background="{StaticResource AetherProgressTrackBrush}" CornerRadius="3" />
                     </StackPanel>
                 </Border>
 
@@ -107,7 +107,7 @@
                             <TextBlock x:Name="NetRecvText" Text="↓ 0 B/s" FontSize="18"
                                        FontWeight="SemiBold" Foreground="{StaticResource AetherNetBrush}" />
                             <TextBlock x:Name="NetSentText" Text="↑ 0 B/s" FontSize="18"
-                                       FontWeight="SemiBold" Foreground="#FF8A65" />
+                                       FontWeight="SemiBold" Foreground="{StaticResource AetherNetSentBrush}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

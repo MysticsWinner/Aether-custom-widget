@@ -1,4 +1,7 @@
+// Copyright (c) Aether Platform. Licensed under the MIT License.
+
 using System;
+using System.Text.Json;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -11,6 +14,8 @@ public partial class AiComposerViewModel : ObservableObject
 {
     private const string LogSource = "AiComposerViewModel";
     private readonly IAetherIpcService _ipc;
+    private string _synthesizedThemeMode = "dark";
+    private string _synthesizedProfileId = "profile.coding";
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _promptInput = "";
@@ -21,6 +26,7 @@ public partial class AiComposerViewModel : ObservableObject
     [ObservableProperty] private string _perfText = "";
     [ObservableProperty] private string _securityGateText = "Security Capability Gate: PASSED (All permissions verified)";
     [ObservableProperty] private string _statusMessage = "AI Composer Ready";
+    [ObservableProperty] private bool _isLiveEngineSynthesis;
 
     public AiComposerViewModel(IAetherIpcService ipc)
     {
@@ -40,28 +46,70 @@ public partial class AiComposerViewModel : ObservableObject
 
         try
         {
-            var cmd = new { SynthesizeDesktop = new { prompt = prompt } };
-            string json = System.Text.Json.JsonSerializer.Serialize(cmd);
+            var cmd = new { SynthesizeDesktop = new { prompt } };
+            string json = JsonSerializer.Serialize(cmd);
             string response = await _ipc.SendRawCommandAsync(json);
             DashboardLogger.Debug(LogSource, $"SynthesizeDesktop IPC response: {response}");
 
-            // Generate synthesis parameters for the active neutral platform theme
             string lowerPrompt = prompt.ToLowerInvariant();
+            _synthesizedThemeMode = lowerPrompt.Contains("light") || lowerPrompt.Contains("daylight") ? "light" : "dark";
+            _synthesizedProfileId = lowerPrompt.Contains("compact") || lowerPrompt.Contains("focus")
+                ? "profile.minimal"
+                : lowerPrompt.Contains("gaming")
+                    ? "profile.gaming"
+                    : "profile.coding";
+
             string theme = "theme.default";
-
-            string material = lowerPrompt.Contains("compact") || lowerPrompt.Contains("focus") ? "Solid (Zero Blur, High Contrast)" : "Mica System Material Layer";
-
+            string material = lowerPrompt.Contains("compact") || lowerPrompt.Contains("focus")
+                ? "Solid (Zero Blur, High Contrast)"
+                : "Mica System Material Layer";
             double cpuPct = lowerPrompt.Contains("compact") ? 0.04 : 0.08;
             double ramMb = lowerPrompt.Contains("compact") ? 12.0 : 18.0;
+            bool liveParsed = false;
 
-            SummaryText = $"Synthesized intent for '{prompt}': Structured theme and material parameters extracted successfully.";
-            ThemeText = $"Generated Theme: {theme}";
-            MaterialText = $"Recommended Material: {material}";
+            // FR-064: Parse real Rust SynthesizeDesktop JSON payload when available
+            if (!string.IsNullOrWhiteSpace(response) && !response.Contains("\"status\":\"error\"") && !response.Contains("\"status\": \"error\""))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(response);
+                    if (doc.RootElement.TryGetProperty("synthesis", out var synth) && synth.ValueKind == JsonValueKind.Object)
+                    {
+                        liveParsed = true;
+                        if (synth.TryGetProperty("theme_name", out var tn) && !string.IsNullOrWhiteSpace(tn.GetString()))
+                            theme = tn.GetString()!;
+                        else if (synth.TryGetProperty("theme", out var tObj) && tObj.ValueKind == JsonValueKind.Object && tObj.TryGetProperty("name", out var tName))
+                            theme = tName.GetString() ?? theme;
+
+                        if (synth.TryGetProperty("summary", out var sumEl) && !string.IsNullOrWhiteSpace(sumEl.GetString()))
+                        {
+                            SummaryText = sumEl.GetString()!;
+                        }
+                        else
+                        {
+                            SummaryText = $"Synthesized live via Core Engine for '{prompt}': Theme '{theme}' and profile '{_synthesizedProfileId}' ready.";
+                        }
+                    }
+                }
+                catch (Exception parseEx)
+                {
+                    DashboardLogger.Debug(LogSource, $"SynthesizeDesktop JSON parse fallback: {parseEx.Message}");
+                }
+            }
+
+            IsLiveEngineSynthesis = liveParsed;
+            if (!liveParsed)
+            {
+                SummaryText = $"Offline preview for '{prompt}': Structured theme and material parameters prepared (connect Core Engine for live synthesis).";
+            }
+
+            ThemeText = $"Generated Theme: {theme} ({_synthesizedThemeMode})";
+            MaterialText = $"Recommended Material: {material} | Profile: {_synthesizedProfileId}";
             PerfText = $"Predicted Resource Footprint: {cpuPct:F2}% CPU | {ramMb:F0} MB RAM";
             SecurityGateText = "Security Capability Gate: PASSED (AppContainer & Ed25519 verified)";
             IsDetailsVisible = true;
-            StatusMessage = "Synthesis complete!";
-            DashboardLogger.Info(LogSource, $"AI synthesis completed for '{prompt}' (theme={theme}, material={material})");
+            StatusMessage = liveParsed ? "Live engine synthesis complete!" : "Synthesis complete (offline preview)!";
+            DashboardLogger.Info(LogSource, $"AI synthesis completed for '{prompt}' (live={liveParsed}, theme={theme}, profile={_synthesizedProfileId})");
         }
         catch (Exception ex)
         {
@@ -79,16 +127,18 @@ public partial class AiComposerViewModel : ObservableObject
     public async Task ApplySetupAsync()
     {
         IsBusy = true;
-        StatusMessage = "Applying synthesized theme and layout setup...";
-        DashboardLogger.Info(LogSource, "Applying synthesized layout setup...");
+        StatusMessage = "Applying synthesized theme and profile via Core Engine IPC...";
+        DashboardLogger.Info(LogSource, $"Applying synthesized layout setup (theme={_synthesizedThemeMode}, profile={_synthesizedProfileId})...");
 
         try
         {
-            await Task.Delay(300);
-            StatusMessage = "Synthesized setup applied live across all active desktop widgets!";
+            await _ipc.SetThemeModeAsync(_synthesizedThemeMode);
+            await _ipc.SetDesktopProfileAsync(_synthesizedProfileId);
+
+            StatusMessage = $"Synthesized setup applied live (theme='{_synthesizedThemeMode}', profile='{_synthesizedProfileId}')!";
             SummaryText = "Setup applied successfully!";
             IsDetailsVisible = false;
-            DashboardLogger.Info(LogSource, "Synthesized layout setup applied successfully");
+            DashboardLogger.Info(LogSource, "Synthesized layout setup applied successfully via IPC");
         }
         catch (Exception ex)
         {

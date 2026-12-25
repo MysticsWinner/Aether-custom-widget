@@ -16,6 +16,7 @@ public partial class DiagnosticsViewModel : ObservableObject
     private readonly ILogCollectorService _logCollector;
     private readonly IAetherIpcService _ipc;
     private readonly IMemoryManagerService? _memoryManager;
+    private readonly IResidueCleanupService? _residueCleanup;
 
     [ObservableProperty] private string _commandText = "\"GetStatus\"";
     [ObservableProperty] private string _responseText = "";
@@ -28,6 +29,10 @@ public partial class DiagnosticsViewModel : ObservableObject
     [ObservableProperty] private bool _isDevelopmentMode;
     [ObservableProperty] private bool _isAggressiveGc;
     [ObservableProperty] private string _gcStatusMessage = "GC ready";
+    [ObservableProperty] private string _residueStatusMessage = "Not yet audited";
+
+    public string IpcTelemetrySummary =>
+        $"IPC Requests: {_ipc.TotalRequests:N0} | Failed: {_ipc.FailedRequests:N0} | Avg Latency: {_ipc.AverageLatencyMs:F1} ms | Logs: {DashboardLogger.TotalLinesLogged:N0}";
 
     /// <summary>
     /// All log entries (unfiltered). Bound to the log viewer ListView.
@@ -52,11 +57,13 @@ public partial class DiagnosticsViewModel : ObservableObject
     public DiagnosticsViewModel(
         ILogCollectorService logCollector,
         IAetherIpcService ipc,
-        IMemoryManagerService? memoryManager = null)
+        IMemoryManagerService? memoryManager = null,
+        IResidueCleanupService? residueCleanup = null)
     {
         _logCollector = logCollector;
         _ipc = ipc;
         _memoryManager = memoryManager;
+        _residueCleanup = residueCleanup;
 
         if (_memoryManager != null)
         {
@@ -235,6 +242,20 @@ public partial class DiagnosticsViewModel : ObservableObject
             await _ipc.SendRawCommandAsync(cmd);
         }
         GcStatusMessage = $"Aggressive GC {(IsAggressiveGc ? "active" : "inactive")}";
+    }
+
+    /// <summary>
+    /// Runs a workspace &amp; runtime temporary residue cleanup pass (FR-072, FR-074).
+    /// </summary>
+    public ResidueAuditReport RunResidueCleanup()
+    {
+        var cleaner = _residueCleanup ?? new ResidueCleanupService();
+        var report = cleaner.CleanStaleArtifacts();
+        ResidueStatusMessage = report.IsClean
+            ? $"✓ Clean ({report.RemovedFiles.Count} stale file(s) removed across {report.ScannedDirectories.Count} dir(s) in {report.ElapsedMs}ms)"
+            : $"⚠ {report.RemainingTemporaryFiles.Count} temporary file(s) remain locked";
+        DashboardLogger.Info(LogSource, $"Manual residue cleanup: {ResidueStatusMessage}");
+        return report;
     }
 
     /// <summary>

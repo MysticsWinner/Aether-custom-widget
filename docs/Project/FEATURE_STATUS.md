@@ -19,7 +19,7 @@
 
 | Crate / Subsystem | Status | Test Coverage | Key Evidence & Implementation Notes |
 |---|---|---|---|
-| **`core_engine`** | ✅ **Completed** | 106 tests | Full lifecycle state machine, desktop overlay window, retained Direct2D/DirectWrite, live `Dx11SwapChainPresenter`, owner-only SDDL Named Pipe IPC server with PID check & 1 MiB chunked framing, and WorkerW HWND integration. |
+| **`core_engine`** | ✅ **Completed** | 109 tests | Full lifecycle state machine, desktop overlay window, retained Direct2D/DirectWrite, live `Dx11SwapChainPresenter`, owner-only SDDL Named Pipe IPC server with PID check & 1 MiB chunked framing, targeted `DiscoverWidgets` with persisted options, stateful `active_profile`, dual stdout + `logs/engine.log` writer, and WorkerW HWND integration. |
 | **`system_providers`** | ✅ **Completed** | 30 tests | Real Win32 API collectors (`CpuProvider`, `MemoryProvider`, `GpuProvider`, `NetProvider`, `BatteryProvider`, `AudioProvider`, `CpuTopologyProvider` via `NtQuerySystemInformation`, `WasapiAudioProvider` via `IAudioMeterInformation`, truthful `CryptoFinancialProvider`), `TelemetryAlertEvaluator`, and `SharedTelemetryCache`. |
 | **`widget_sdk`** | ✅ **Completed** | 36 tests | 6-pillar `WidgetLifecycle` trait, `BatchRenderCanvas`, `RenderCanvas`, `ContrastGuard` (WCAG 2.1 compliance), `AdaptiveRefreshScheduler`, reactive signals, `FileSettingsStore` atomic disk persistence, LRU resource cache, FrameArena, SVG parser, and `PerformanceBudget`. |
 | **`system_pulse_widget`** | ✅ **Completed** | 4 tests | Built-in live system telemetry pulse plugin (`aether.plugin.system_pulse` — CPU%, GPU%, RAM%, reactive signals, alert thresholds). |
@@ -51,10 +51,10 @@
 ---
 
 ## Comprehensive Test Suite Status
-- **Rust Backend Workspace Tests**: **461 / 461 tests passing** (`cargo test --workspace -- --test-threads=1`; zero `cargo check --workspace --all-targets` warnings).
-- **WinUI 3 GUI & C# SDK MSTest Suite**: **76 / 76 tests passing** (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`).
-- **Total Combined Test Count**: **537 / 537 tests passing** (100% pass rate).
-- **Functional Requirements**: **27 completed** (`FR-001` – `FR-027`) in [`FUNCTIONAL_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FUNCTIONAL_REQUIREMENTS.md) · **14 non-completed / partial** (`FR-NC-001` – `FR-NC-014`) in [`NON_COMPLETED_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/NON_COMPLETED_REQUIREMENTS.md).
+- **Rust Backend Workspace Tests**: **464 / 464 tests passing** (`cargo test --workspace -- --test-threads=1`; zero `cargo check --workspace` errors).
+- **WinUI 3 GUI & C# SDK MSTest Suite**: **93 / 93 tests passing** (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`; 0 build warnings, including live `core_engine.exe` E2E IPC & zero-residue verification).
+- **Total Combined Test Count**: **557 / 557 tests passing** (100% pass rate).
+- **Functional Requirements**: **77 completed** (`FR-001` – `FR-077`) in [`FUNCTIONAL_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FUNCTIONAL_REQUIREMENTS.md) & [`FR_NFR_ITERATIVE_SPEC.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FR_NFR_ITERATIVE_SPEC.md) · **14 non-completed / partial** (`FR-NC-001` – `FR-NC-014`) in [`NON_COMPLETED_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/NON_COMPLETED_REQUIREMENTS.md).
 
 ---
 
@@ -68,18 +68,18 @@
 | **Design Tokens Page**| ✅ **Completed** | `DesignTokensPage.xaml` / `DesignTokensViewModel.cs` interactive resolution & visual inspection of 12-category design token hierarchy (`Colors`, `Typography`, `Materials`, `Motion`). |
 | **Profiles Page** | ✅ **Completed** | `ProfilesPage.xaml` / `ProfilesViewModel.cs` activity profile switcher (`Coding`, `Gaming`, `Minimalist`, `Battery Saver`, `Creative Studio`) with live target FPS & material spec badges. |
 | **AI Composer Page** | ✅ **Completed** | `AiComposerPage.xaml` / `AiComposerViewModel.cs` natural language workstation layout synthesis with theme recommendations, material spec previews, resource footprints, preset chips. |
-| **Marketplace Page** | ✅ **Completed** | `MarketplacePage.xaml` / `MarketplaceViewModel.cs` cryptographically verified widget package store, Ed25519 signature validation, live IPC `SearchMarketplaceAsync` JSON catalog loading (with offline fallback), capability inspector, `FilteredPackages` real-time search, category filtering, and real IPC `LoadWidgetAsync` / `UnloadWidgetAsync` install actions. |
-| **Snapshots Page** | ✅ **Completed** | `SnapshotsPage.xaml` / `SnapshotsViewModel.cs` transactional configuration snapshot backups, 1-click restore, deletion, invariant timestamp formatting, and export/import. |
-| **Security Page** | ✅ **Completed** | `SecurityPage.xaml` / `SecurityViewModel.cs` AppContainer sandbox process boundary visualizer, capability token manifest table, Job Object resource limits, and audit log stream. |
-| **Services Page** | ✅ **Completed** | `ServicesPage.xaml` / `ServicesViewModel.cs` subsystem worker daemon supervisor interface for dynamic start/stop operations. |
-| **Performance Page** | ✅ **Completed** | `PerformancePage.xaml` / `PerformanceViewModel.cs` frame timing and memory budget profiling. |
-| **Diagnostics Page** | ✅ **Completed** | `DiagnosticsPage.xaml` / `DiagnosticsViewModel.cs` with real-time CPU/RAM timeline charts, Process Manager (`ProcessManagerService`), live log search filter (`LogSearchBox` / `FilteredEntries`), IPC `CommandHistoryBox`, `ExportLogsToText` export button, and Event Log Stream (`LogCollectorService`). |
-| **Widgets Page** | ✅ **Completed** | Widget listing, load/unload controls, Quick Settings Flyout (Opacity Slider, Enable Toggle, Lock Toggle, Reset Button, Detailed Settings Dialog), toolbar batch controls (`LockAllBtn`, `UnlockAllBtn`, `ResetAllOpacityBtn`), QuickSwap controls, IPC list refresh. |
-| **Settings & About**| ✅ **Completed** | Theme mode selection (live WinUI 3 `ElementTheme` + IPC sync), polling interval slider, feature toggle switches, version credits. |
+| **Marketplace Page** | 🔶 **Preview / In Development** | `MarketplacePage.xaml` displays an explicit **Under Development** notice banner, planned capability roadmap cards, and read-only bundled plugin preview while remote registry `.cwp` distribution is being built (`FR-056`, `FR-057`). |
+| **Snapshots Page** | ✅ **Completed** | `SnapshotsPage.xaml` / `SnapshotsViewModel.cs` transactional configuration snapshot backups with real engine-assigned snapshot IDs, 1-click restore, deletion, invariant timestamp formatting, and export/import (`FR-060`, `FR-061`). |
+| **Security Page** | ✅ **Completed** | `SecurityPage.xaml` / `SecurityViewModel.cs` AppContainer sandbox process boundary visualizer, capability token manifest table, Job Object resource limits, live `VerifyAuditChain` button, firewall/alert IPC helpers, and audit log stream (`FR-062`, `FR-063`). |
+| **Services Page** | ✅ **Completed** | `ServicesPage.xaml` / `ServicesViewModel.cs` engine lifecycle control (Start/Stop/Restart/Ping/Refresh), live IPC `GetDiagnostics` PID/uptime/origin/command stats (detects external `launch.ps1` daemons), and UI-thread-safe subsystem health (`FR-038`–`FR-047`). |
+| **Performance Page** | ✅ **Completed** | `PerformancePage.xaml` / `PerformanceViewModel.cs` theme-aware LiveChartsCore real-time CPU/GPU/RAM/NET charts with cached-page timer lifecycle (`FR-034`, `FR-040`). |
+| **Diagnostics Page** | ✅ **Completed** | `DiagnosticsPage.xaml` / `DiagnosticsViewModel.cs` browsable `engine.log` & `dashboard.log` viewer (theme-aware console), live log search filter, IPC `CommandHistoryBox`, `ExportLogsToText`, live GC & Residue Audit controls (`FR-019`, `FR-072`, `FR-074`). |
+| **Widgets Page** | ✅ **Completed** | Fast targeted `DiscoverWidgets` auto-discovery, observable `WidgetInfo`, guarded Quick Settings Flyout (Opacity, Enable, Lock, Validate Manifest, Inspect Widget, Hot-Reload, Reset, Detailed Settings), batch toolbar controls (`LockAll`, `UnlockAll`, `ResetOpacity`), and 2D Visual Canvas Editor (`FR-020`, `FR-048`–`FR-055`). |
+| **Settings & About**| ✅ **Completed** | Dynamic multi-theme picker powered by `IThemeManagerService` (`Dark`, `Light`, `System`, `Nord`, `High Contrast` + code/JSON registration, WCAG 2.1 contrast preview), polling interval slider, Dev Mode & Aggressive GC toggles, atomic `settings.json` persistence, JSON export/import, and v0.7.0 version sync (`FR-028`–`FR-037`, `FR-065`–`FR-067`). |
 | **Widget Settings** | ✅ **Completed** | `WidgetSettingsService.cs` per-widget JSON options persistence under `%LOCALAPPDATA%\Aether\widget_settings\<widget_id>.json` + IPC sync. |
-| **Memory Manager** | ✅ **Completed** | `MemoryManagerService.cs` Win32 `SetProcessWorkingSetSize` RAM working set trimming, forced GC disposal, automatic child process tree shutdown. |
-| **GUI Test Suite** | ✅ **Completed** | `src_gui/CustomWidget.Dashboard.Tests` automated C# MSTest suite with 66 passing unit tests covering ViewModels, IPC, `WidgetSettingsService`, and memory management. |
-| **NamedPipeClient** | ✅ **Completed** | Async `NamedPipeClientStream` wrapper with timeout and reconnection logic. |
+| **Memory & Residue Manager** | ✅ **Completed** | `MemoryManagerService.cs` + `ResidueCleanupService.cs` Win32 `SetProcessWorkingSetSize` working set trimming, forced GC disposal, stale `.tmp`/`.lock` residue cleanup, rolling `DashboardLogger` flush, and clean process-tree teardown (`FR-068`–`FR-075`). |
+| **GUI Test Suite** | ✅ **Completed** | `src_gui/CustomWidget.Dashboard.Tests` automated C# MSTest suite with 93 passing tests covering ViewModels, dynamic themes, WCAG readability, IPC, `WidgetSettingsService`, residue cleanup, and live `core_engine.exe` E2E verification (`FR-077`). |
+| **NamedPipeClient** | ✅ **Completed** | Async `NamedPipeClientStream` wrapper with split connect timeout (500ms) vs I/O timeout (5000ms), retry backoff, and newline framing (`FR-042`). |
 
 ---
 

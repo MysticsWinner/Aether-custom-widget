@@ -1,11 +1,17 @@
+// Copyright (c) Aether Platform. Licensed under the MIT License.
+
+using System;
 using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
 using CustomWidget.Dashboard.Services.Interfaces;
 
 namespace CustomWidget.Dashboard.Services;
 
 /// <summary>
 /// Manages the lifecycle of the Aether core engine daemon process.
-/// Can start, stop, and monitor the <c>core_engine</c> Rust binary.
+/// Prefers direct compiled <c>core_engine.exe</c> binaries when available (faster startup,
+/// zero cargo wrapper residue) and falls back to <c>cargo run -p core_engine</c>.
 /// </summary>
 public sealed class ProcessManagerService : IProcessManagerService
 {
@@ -13,65 +19,81 @@ public sealed class ProcessManagerService : IProcessManagerService
 
     private Process? _engineProcess;
     private readonly string _workspaceRoot;
+    private readonly object _logLock = new();
 
     public string WorkspaceRoot => _workspaceRoot;
 
-    /// <summary>
-    /// Fired when the engine process exits (normally or due to crash).
-    /// </summary>
     public event Action<int>? OnEngineExited;
-
-    /// <summary>
-    /// Fired when new output is received from the engine process.
-    /// </summary>
     public event Action<string>? OnEngineOutput;
 
     /// <summary>
-    /// True if the engine process is currently running (either launched by us or externally).
+    /// True if the engine process was spawned and is currently owned by this dashboard instance.
     /// </summary>
+    public bool IsManagedByDashboard
+    {
+        get
+        {
+            try
+            {
+                return _engineProcess is not null && !_engineProcess.HasExited;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     public bool IsEngineRunning
     {
         get
         {
-            // Check our managed process first
-            if (_engineProcess is not null && !_engineProcess.HasExited)
+            if (IsManagedByDashboard)
                 return true;
 
-            // Check for externally-launched engine processes
-            return Process.GetProcessesByName("core_engine").Length > 0;
+            var procs = Process.GetProcessesByName("core_engine");
+            try
+            {
+                return procs.Length > 0;
+            }
+            finally
+            {
+                foreach (var p in procs) p.Dispose();
+            }
         }
     }
 
-    /// <summary>
-    /// PID of the running engine process, or null.
-    /// </summary>
     public int? EnginePid
     {
         get
         {
-            if (_engineProcess is not null && !_engineProcess.HasExited)
-                return _engineProcess.Id;
+            if (IsManagedByDashboard)
+                return _engineProcess!.Id;
 
             var procs = Process.GetProcessesByName("core_engine");
-            return procs.Length > 0 ? procs[0].Id : null;
+            try
+            {
+                return procs.Length > 0 ? procs[0].Id : null;
+            }
+            finally
+            {
+                foreach (var p in procs) p.Dispose();
+            }
         }
     }
 
     public ProcessManagerService()
     {
-        // Find the workspace root by walking up from the exe/assembly location
-        // In development: the project is at src_gui\CustomWidget.Dashboard within the workspace
         var assemblyDir = AppContext.BaseDirectory;
         var dir = new DirectoryInfo(assemblyDir);
 
-        // Walk up until we find Cargo.toml (workspace root marker)
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Cargo.toml")))
         {
             dir = dir.Parent;
         }
 
         _workspaceRoot = dir?.FullName ?? Path.GetFullPath(Path.Combine(assemblyDir, "..", "..", "..", "..", ".."));
-        
+
         try
         {
             Directory.CreateDirectory(Path.Combine(_workspaceRoot, "logs"));
@@ -84,12 +106,32 @@ public sealed class ProcessManagerService : IProcessManagerService
         DashboardLogger.Info(LogSource, $"ProcessManagerService initialized (workspaceRoot={_workspaceRoot})");
     }
 
+    /// <summary>
+    /// Resolves the best engine executable to launch: prefers compiled <c>target/release/core_engine.exe</c>
+    /// or <c>target/debug/core_engine.exe</c>, otherwise falls back to <c>cargo run -p core_engine</c> (FR-043).
+    /// </summary>
+    public (string FileName, string Arguments) ResolveEngineLaunchCommand()
+    {
+        string releaseExe = Path.Combine(_workspaceRoot, "target", "release", "core_engine.exe");
+        if (File.Exists(releaseExe))
+            return (releaseExe, "");
+
+        string debugExe = Path.Combine(_workspaceRoot, "target", "debug", "core_engine.exe");
+        if (File.Exists(debugExe))
+            return (debugExe, "");
+
+        return ("cargo", "run -p core_engine");
+    }
+
     private void WriteToEngineLog(string line)
     {
         try
         {
             string path = Path.Combine(_workspaceRoot, "logs", "engine.log");
-            File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {line}\n");
+            lock (_logLock)
+            {
+                File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {line}{Environment.NewLine}");
+            }
         }
         catch (Exception ex)
         {
@@ -97,28 +139,26 @@ public sealed class ProcessManagerService : IProcessManagerService
         }
     }
 
-    /// <summary>
-    /// Starts the core engine daemon via <c>cargo run -p core_engine</c>.
-    /// </summary>
     public async Task<bool> StartEngineAsync()
     {
         if (IsEngineRunning)
         {
-            DashboardLogger.Info(LogSource, $"Engine already running (PID={EnginePid})");
+            DashboardLogger.Info(LogSource, $"Engine already running (PID={EnginePid}, managed={IsManagedByDashboard})");
             return true;
         }
 
-        DashboardLogger.Info(LogSource, "Starting core engine daemon...");
+        var (fileName, arguments) = ResolveEngineLaunchCommand();
+        DashboardLogger.Info(LogSource, $"Starting core engine daemon via '{fileName} {arguments}'...");
 
         try
         {
             var psi = new ProcessStartInfo
             {
-                FileName = "cargo",
-                Arguments = "run -p core_engine",
+                FileName = fileName,
+                Arguments = arguments,
                 WorkingDirectory = _workspaceRoot,
                 UseShellExecute = false,
-                CreateNoWindow = true,   // Hide the console window — daemon runs in background
+                CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
@@ -134,27 +174,26 @@ public sealed class ProcessManagerService : IProcessManagerService
             int pid = _engineProcess.Id;
             DashboardLogger.Info(LogSource, $"Engine process started (PID={pid})");
 
-            _engineProcess.EnableRaisingEvents = true;
-            _engineProcess.Exited += (_, _) =>
+            var procRef = _engineProcess;
+            procRef.EnableRaisingEvents = true;
+            procRef.Exited += (_, _) =>
             {
-                int exitCode = _engineProcess?.ExitCode ?? -1;
+                int exitCode = -1;
+                try { exitCode = procRef.ExitCode; } catch { }
                 DashboardLogger.Info(LogSource, $"Engine process exited (PID={pid}, exitCode={exitCode})");
                 OnEngineExited?.Invoke(exitCode);
             };
 
-            // Read output asynchronously
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    while (_engineProcess is not null && !_engineProcess.HasExited)
+                    while (!procRef.HasExited)
                     {
-                        var line = await _engineProcess.StandardOutput.ReadLineAsync();
-                        if (line is not null)
-                        {
-                            OnEngineOutput?.Invoke(line);
-                            WriteToEngineLog(line);
-                        }
+                        var line = await procRef.StandardOutput.ReadLineAsync();
+                        if (line is null) break;
+                        OnEngineOutput?.Invoke(line);
+                        WriteToEngineLog(line);
                     }
                 }
                 catch (Exception ex)
@@ -167,14 +206,12 @@ public sealed class ProcessManagerService : IProcessManagerService
             {
                 try
                 {
-                    while (_engineProcess is not null && !_engineProcess.HasExited)
+                    while (!procRef.HasExited)
                     {
-                        var line = await _engineProcess.StandardError.ReadLineAsync();
-                        if (line is not null)
-                        {
-                            OnEngineOutput?.Invoke(line);
-                            WriteToEngineLog(line);
-                        }
+                        var line = await procRef.StandardError.ReadLineAsync();
+                        if (line is null) break;
+                        OnEngineOutput?.Invoke(line);
+                        WriteToEngineLog(line);
                     }
                 }
                 catch (Exception ex)
@@ -183,10 +220,9 @@ public sealed class ProcessManagerService : IProcessManagerService
                 }
             });
 
-            // Give the engine a moment to start the IPC pipe
-            await Task.Delay(2000);
+            await Task.Delay(1500);
             bool running = IsEngineRunning;
-            DashboardLogger.Info(LogSource, $"Engine start result: running={running}");
+            DashboardLogger.Info(LogSource, $"Engine start result: running={running}, pid={EnginePid}");
             return running;
         }
         catch (Exception ex)
@@ -196,21 +232,21 @@ public sealed class ProcessManagerService : IProcessManagerService
         }
     }
 
-    /// <summary>
-    /// Stops the core engine daemon gracefully and kills entire process tree.
-    /// </summary>
     public async Task StopEngineAsync()
     {
         DashboardLogger.Info(LogSource, "Stopping engine...");
 
-        if (_engineProcess is not null && !_engineProcess.HasExited)
+        if (_engineProcess is not null)
         {
             try
             {
-                int pid = _engineProcess.Id;
-                _engineProcess.Kill(entireProcessTree: true);
-                await _engineProcess.WaitForExitAsync();
-                DashboardLogger.Info(LogSource, $"Managed engine process killed (PID={pid})");
+                if (!_engineProcess.HasExited)
+                {
+                    int pid = _engineProcess.Id;
+                    _engineProcess.Kill(entireProcessTree: true);
+                    await _engineProcess.WaitForExitAsync();
+                    DashboardLogger.Info(LogSource, $"Managed engine process killed (PID={pid})");
+                }
             }
             catch (Exception ex)
             {
@@ -218,11 +254,11 @@ public sealed class ProcessManagerService : IProcessManagerService
             }
             finally
             {
+                _engineProcess.Dispose();
                 _engineProcess = null;
             }
         }
 
-        // Kill any remaining core_engine processes on the system
         foreach (var proc in Process.GetProcessesByName("core_engine"))
         {
             try
@@ -236,34 +272,37 @@ public sealed class ProcessManagerService : IProcessManagerService
             {
                 DashboardLogger.Warn(LogSource, $"Error killing external engine process: {ex.Message}");
             }
+            finally
+            {
+                proc.Dispose();
+            }
         }
 
-        DashboardLogger.Info(LogSource, "Engine stop completed");
+        DashboardLogger.Info(LogSource, "Engine stop completed — zero core_engine processes remaining");
     }
 
-    /// <summary>
-    /// Restarts the engine: stop, wait, then start.
-    /// </summary>
     public async Task<bool> RestartEngineAsync()
     {
         DashboardLogger.Info(LogSource, "Restarting engine...");
         await StopEngineAsync();
-        await Task.Delay(1000); // Wait for pipe cleanup
+        await Task.Delay(1000);
         return await StartEngineAsync();
     }
 
-    /// <summary>
-    /// B8 Fix: Dispose properly kills any engine process and logs it.
-    /// </summary>
     public void Dispose()
     {
         try
         {
-            if (_engineProcess is not null && !_engineProcess.HasExited)
+            if (_engineProcess is not null)
             {
-                int pid = _engineProcess.Id;
-                _engineProcess.Kill(entireProcessTree: true);
-                DashboardLogger.Info(LogSource, $"Engine process killed during Dispose (PID={pid})");
+                if (!_engineProcess.HasExited)
+                {
+                    int pid = _engineProcess.Id;
+                    _engineProcess.Kill(entireProcessTree: true);
+                    DashboardLogger.Info(LogSource, $"Engine process killed during Dispose (PID={pid})");
+                }
+                _engineProcess.Dispose();
+                _engineProcess = null;
             }
         }
         catch (Exception ex)

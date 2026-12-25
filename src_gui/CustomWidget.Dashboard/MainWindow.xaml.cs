@@ -1,27 +1,35 @@
 // Copyright (c) Aether Platform. Licensed under the MIT License.
 
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using CustomWidget.Dashboard.Models;
 using CustomWidget.Dashboard.Pages;
 using CustomWidget.Dashboard.Services;
 using CustomWidget.Dashboard.Services.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
+using Windows.UI;
 
 namespace CustomWidget.Dashboard;
 
 /// <summary>
 /// Main application window — hosts the NavigationView shell and manages page navigation.
-/// Subscribes to the TelemetryPoller to update IPC connection status indicators.
+/// Subscribes to the TelemetryPoller to update IPC connection status indicators and
+/// integrates with <see cref="IThemeManagerService"/> for dynamic multi-theme styling.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
     private const string LogSource = "MainWindow";
     private readonly ITelemetryPollerService _poller;
+    private readonly IThemeManagerService _themeManager;
     private readonly DispatcherTimer _statusTimer;
 
     public MainWindow()
@@ -40,10 +48,14 @@ public sealed partial class MainWindow : Window
             ExtendsContentIntoTitleBar = true;
             Title = "Aether Studio";
 
-            // B3 Fix: Resolve using interface ITelemetryPollerService without concrete cast
             _poller = App.Services.GetRequiredService<ITelemetryPollerService>();
+            _themeManager = App.Services.GetRequiredService<IThemeManagerService>();
+            _themeManager.OnThemeChanged += OnThemeChanged;
 
-            // Subscribe to poller events (B4 Fix: UpdateStatusIndicator dispatches to UI thread)
+            // Restore persisted theme immediately before first paint
+            RestorePersistedTheme();
+
+            // Subscribe to poller events (UI-thread marshaled)
             _poller.OnNewSample += _ => UpdateStatusIndicator(true);
             _poller.OnConnectionChanged += connected => UpdateStatusIndicator(connected);
 
@@ -91,17 +103,17 @@ public sealed partial class MainWindow : Window
 
             // Status update timer (updates UI connection indicator every 1s)
             _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            _statusTimer.Tick += (_, _) => UpdateStatusIndicator(_poller.Latest != null);
+            _statusTimer.Tick += (_, _) => UpdateStatusIndicator(_poller.Latest != null || App.Services.GetRequiredService<IAetherIpcService>().IsConnected);
             _statusTimer.Start();
 
-            // Handle window close → stop poller, terminate background core_engine processes, and trim memory working set.
-            // Execute synchronous shutdown to ensure cleanup completes before the process terminates.
+            // Handle window close → stop poller, clean up managed processes & residue, trim working set.
             this.Closed += (_, _) =>
             {
                 try
                 {
                     DashboardLogger.Info(LogSource, "MainWindow closing — initiating clean shutdown...");
                     _statusTimer?.Stop();
+                    _themeManager.OnThemeChanged -= OnThemeChanged;
                     var memoryManager = App.Services.GetService<IMemoryManagerService>();
                     memoryManager?.ShutdownAndCleanAllDependenciesAsync().GetAwaiter().GetResult();
                 }
@@ -121,21 +133,92 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// B11 & TD-004 Fix: Added structured logging and fully asynchronous background I/O
-    /// to AutoStartEngineIfNeeded so startup never blocks the WinUI 3 UI thread.
-    /// </summary>
+    private void RestorePersistedTheme()
+    {
+        string themeId = "dark";
+        try
+        {
+            string settingsFile = Path.Combine(AppContext.BaseDirectory, "settings.json");
+            if (File.Exists(settingsFile))
+            {
+                string json = File.ReadAllText(settingsFile);
+                var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
+                if (dict != null)
+                {
+                    if (dict.TryGetValue("SelectedThemeId", out var savedId) && !string.IsNullOrWhiteSpace(savedId))
+                    {
+                        themeId = savedId;
+                    }
+                    else if (dict.TryGetValue("SelectedThemeIndex", out var idxStr) && int.TryParse(idxStr, out var idx))
+                    {
+                        themeId = idx switch
+                        {
+                            1 => "light",
+                            2 => "system",
+                            3 => "nord",
+                            4 => "high_contrast",
+                            _ => "dark",
+                        };
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            DashboardLogger.Warn(LogSource, $"Failed to restore persisted theme — defaulting to 'dark': {ex.Message}");
+        }
+
+        ApplyThemeById(themeId);
+    }
+
+    private void OnThemeChanged(AetherThemeDefinition effectiveTheme)
+    {
+        if (DispatcherQueue != null && !DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(() => UpdateTitleBarColors(effectiveTheme));
+            return;
+        }
+
+        UpdateTitleBarColors(effectiveTheme);
+    }
+
+    private void UpdateTitleBarColors(AetherThemeDefinition effectiveTheme)
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
+            var appWindow = AppWindow.GetFromWindowId(windowId);
+            if (appWindow?.TitleBar is not { } titleBar) return;
+
+            bool isLight = effectiveTheme.RequestedElementTheme == ElementTheme.Light;
+            titleBar.ButtonForegroundColor = isLight
+                ? Color.FromArgb(255, 15, 23, 42)
+                : Color.FromArgb(255, 241, 245, 249);
+            titleBar.ButtonHoverForegroundColor = titleBar.ButtonForegroundColor;
+            titleBar.ButtonBackgroundColor = Colors.Transparent;
+            titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+            titleBar.ButtonHoverBackgroundColor = isLight
+                ? Color.FromArgb(25, 15, 23, 42)
+                : Color.FromArgb(30, 255, 255, 255);
+        }
+        catch (Exception ex)
+        {
+            DashboardLogger.Debug(LogSource, $"Unable to update AppWindow titlebar colors: {ex.Message}");
+        }
+    }
+
     private async void AutoStartEngineIfNeeded()
     {
         try
         {
             await System.Threading.Tasks.Task.Run(async () =>
             {
-                string settingsFile = System.IO.Path.Combine(AppContext.BaseDirectory, "settings.json");
-                if (System.IO.File.Exists(settingsFile))
+                string settingsFile = Path.Combine(AppContext.BaseDirectory, "settings.json");
+                if (File.Exists(settingsFile))
                 {
-                    string json = await System.IO.File.ReadAllTextAsync(settingsFile).ConfigureAwait(false);
-                    var dict = System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, string>>(json);
+                    string json = await File.ReadAllTextAsync(settingsFile).ConfigureAwait(false);
+                    var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
                     if (dict != null && dict.TryGetValue("AutoStartEngine", out var autoStr) && bool.TryParse(autoStr, out var autoVal) && autoVal)
                     {
                         DashboardLogger.Info(LogSource, "AutoStartEngine is true in settings — launching core engine...");
@@ -160,7 +243,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
+            var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
             var appWindow = AppWindow.GetFromWindowId(windowId);
             appWindow?.Resize(new SizeInt32(width, height));
             DashboardLogger.Debug(LogSource, $"Window resized to {width}x{height}");
@@ -171,9 +254,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Attempts to set the Mica system backdrop safely.
-    /// </summary>
     private void TrySetMicaBackdrop()
     {
         try
@@ -194,9 +274,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Handles NavigationView selection changes — navigates the ContentFrame to the correct page.
-    /// </summary>
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         try
@@ -216,9 +293,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// On initial load, navigate to the Overview page.
-    /// </summary>
     private void NavView_Loaded(object sender, RoutedEventArgs e)
     {
         try
@@ -236,7 +310,7 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            DashboardLogger.Debug(LogSource, $"Navigating to page: {tag}");
+            DashboardLogger.Info(LogSource, $"Navigating to page: {tag}");
             var pageType = tag switch
             {
                 "Overview" => typeof(OverviewPage),
@@ -267,27 +341,46 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Applies visual theme (Dark, Light, Default) live to the WinUI 3 Window framework element.
+    /// Applies a registered Aether theme by ID (e.g., "dark", "light", "system", "nord", "high_contrast", or custom)
+    /// updating native WinUI 3 controls, live semantic brushes, and titlebar caption colors.
     /// </summary>
-    public void SetAppTheme(ElementTheme theme)
+    public bool ApplyThemeById(string themeId)
     {
         try
         {
-            if (Content is FrameworkElement rootElement)
+            var rootElement = Content as FrameworkElement;
+            bool ok = _themeManager.ApplyTheme(themeId, rootElement);
+            if (!ok)
             {
-                rootElement.RequestedTheme = theme;
-                DashboardLogger.Info(LogSource, $"App theme set to: {theme}");
+                ok = _themeManager.ApplyTheme("dark", rootElement);
             }
+            UpdateTitleBarColors(_themeManager.ActiveTheme);
+            return ok;
         }
         catch (Exception ex)
         {
-            DashboardLogger.Error(LogSource, $"SetAppTheme failed for {theme}", ex);
+            DashboardLogger.Error(LogSource, $"ApplyThemeById failed for '{themeId}'", ex);
+            return false;
         }
     }
 
     /// <summary>
+    /// Applies visual theme (Dark, Light, Default) live to the WinUI 3 Window framework element
+    /// via <see cref="IThemeManagerService"/> so all custom brushes also stay readable.
+    /// </summary>
+    public void SetAppTheme(ElementTheme theme)
+    {
+        string themeId = theme switch
+        {
+            ElementTheme.Light => "light",
+            ElementTheme.Default => "system",
+            _ => "dark",
+        };
+        ApplyThemeById(themeId);
+    }
+
+    /// <summary>
     /// Updates the IPC connection status indicator in the nav pane footer and the InfoBar.
-    /// B4 Fix: Ensures UI updates always execute on the UI thread via DispatcherQueue.
     /// </summary>
     private void UpdateStatusIndicator(bool connected)
     {
@@ -301,7 +394,6 @@ public sealed partial class MainWindow : Window
         {
             var ipcService = App.Services.GetRequiredService<IAetherIpcService>();
 
-            // Update footer dot
             if (IpcStatusDot != null)
             {
                 if (Application.Current.Resources.TryGetValue(connected ? "AetherSuccessBrush" : "AetherErrorBrush", out var brushObj) && brushObj is SolidColorBrush scb)
@@ -317,7 +409,7 @@ public sealed partial class MainWindow : Window
 
             if (EngineVersionText != null)
             {
-                string version = !string.IsNullOrEmpty(ipcService.LastEngineVersion) ? ipcService.LastEngineVersion : "0.6.0";
+                string version = !string.IsNullOrEmpty(ipcService.LastEngineVersion) ? ipcService.LastEngineVersion : "0.7.0";
                 EngineVersionText.Text = connected ? $"v{version}" : "";
             }
 

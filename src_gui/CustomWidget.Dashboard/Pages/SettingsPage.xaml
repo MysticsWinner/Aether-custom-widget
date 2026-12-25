@@ -6,7 +6,7 @@
     NavigationCacheMode="Enabled">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource AetherPagePadding}">
-        <StackPanel Spacing="24" MaxWidth="800">
+        <StackPanel Spacing="24" MaxWidth="820">
 
             <!-- ══════ Header ══════ -->
             <TextBlock Text="Settings" FontSize="{StaticResource AetherFontSizeTitle}"
@@ -16,24 +16,34 @@
             <TextBlock Text="Appearance" Style="{StaticResource AetherSectionHeader}" />
 
             <Border Style="{StaticResource AetherMetricCard}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="Theme Mode" FontWeight="SemiBold" FontSize="14"
-                                   Foreground="{StaticResource AetherTextPrimaryBrush}" />
-                        <TextBlock Text="Controls the dashboard and engine visual theme"
-                                   FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
+                <StackPanel Spacing="14">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="Theme Mode" FontWeight="SemiBold" FontSize="14"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                            <TextBlock Text="Dynamic extensible palette — all cards, gauges, text, and badges adapt immediately"
+                                       FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ComboBox x:Name="ThemeCombo" Grid.Column="1" Width="180"
+                                  SelectionChanged="ThemeCombo_SelectionChanged" />
+                    </Grid>
+
+                    <!-- Live Theme Swatch Preview -->
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <Border Width="22" Height="22" CornerRadius="4" Background="{StaticResource AetherSurfaceBrush}" BorderBrush="{StaticResource AetherBorderBrush}" BorderThickness="1" ToolTipService.ToolTip="Surface" />
+                        <Border Width="22" Height="22" CornerRadius="4" Background="{StaticResource AetherCardBrush}" BorderBrush="{StaticResource AetherBorderBrush}" BorderThickness="1" ToolTipService.ToolTip="Card" />
+                        <Border Width="22" Height="22" CornerRadius="4" Background="{StaticResource AetherAccentBrush}" ToolTipService.ToolTip="Accent" />
+                        <Border Width="22" Height="22" CornerRadius="4" Background="{StaticResource AetherSuccessBrush}" ToolTipService.ToolTip="Success" />
+                        <Border Width="22" Height="22" CornerRadius="4" Background="{StaticResource AetherWarningBrush}" ToolTipService.ToolTip="Warning" />
+                        <Border Width="22" Height="22" CornerRadius="4" Background="{StaticResource AetherErrorBrush}" ToolTipService.ToolTip="Error" />
+                        <TextBlock x:Name="ThemeContrastText" Text="" FontSize="12"
+                                   Foreground="{StaticResource AetherTextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0,0,0" />
                     </StackPanel>
-                    <ComboBox x:Name="ThemeCombo" Grid.Column="1" Width="140"
-                              SelectedIndex="0" SelectionChanged="ThemeCombo_SelectionChanged">
-                        <ComboBoxItem Content="Dark" />
-                        <ComboBoxItem Content="Light" />
-                        <ComboBoxItem Content="System" />
-                    </ComboBox>
-                </Grid>
+                </StackPanel>
             </Border>
 
             <!-- ══════ Telemetry Section ══════ -->
@@ -61,24 +71,56 @@
                 </StackPanel>
             </Border>
 
-            <!-- ══════ Engine Section ══════ -->
-            <TextBlock Text="Engine" Style="{StaticResource AetherSectionHeader}" />
+            <!-- ══════ Engine & Memory Section ══════ -->
+            <TextBlock Text="Engine &amp; Memory" Style="{StaticResource AetherSectionHeader}" />
 
             <Border Style="{StaticResource AetherMetricCard}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="Auto-start Engine" FontWeight="SemiBold" FontSize="14"
-                                   Foreground="{StaticResource AetherTextPrimaryBrush}" />
-                        <TextBlock Text="Automatically start the core engine when the dashboard launches"
-                                   FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
-                    </StackPanel>
-                    <ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1"
-                                  IsOn="False" Toggled="AutoStartToggle_Toggled" />
-                </Grid>
+                <StackPanel Spacing="14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="Auto-start Engine" FontWeight="SemiBold" FontSize="14"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                            <TextBlock Text="Automatically start the core engine when the dashboard launches"
+                                       FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1"
+                                      IsOn="False" Toggled="AutoStartToggle_Toggled" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="Developer GC Mode (15s interval)" FontWeight="SemiBold" FontSize="14"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                            <TextBlock Text="Runs frequent memory reclamation and syncs GC interval with the core engine"
+                                       FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="DevModeToggle" Grid.Column="1"
+                                      IsOn="False" Toggled="DevModeToggle_Toggled" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="Aggressive Garbage Collection" FontWeight="SemiBold" FontSize="14"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                            <TextBlock Text="Compacts Large Object Heap and trims OS working set during cleanup passes"
+                                       FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="AggressiveGcToggle" Grid.Column="1"
+                                      IsOn="False" Toggled="AggressiveGcToggle_Toggled" />
+                    </Grid>
+                </StackPanel>
             </Border>
 
             <!-- ══════ Cloud Sync Section ══════ -->
@@ -136,7 +178,7 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <Grid ColumnSpacing="24">
+                    <Grid ColumnSpacing="24" RowSpacing="4">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -150,7 +192,7 @@
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Dashboard Version"
                                    FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
-                        <TextBlock Grid.Row="0" Grid.Column="1" Text="0.6.0"
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="0.7.0"
                                    FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Engine Version"
@@ -160,7 +202,7 @@
 
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Phase"
                                    FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
-                        <TextBlock Grid.Row="2" Grid.Column="1" Text="15 — Production Release Candidate"
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="16 — Production Release Candidate"
                                    FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
 
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Target"
@@ -169,10 +211,13 @@
                                    FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
                     </Grid>
 
-                    <!-- Reset button -->
-                    <Button x:Name="ResetBtn" Content="Reset All Settings to Defaults"
-                            Click="ResetBtn_Click" Padding="16,8,16,8" CornerRadius="4"
-                            Margin="0,8,0,0" />
+                    <!-- Action buttons -->
+                    <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,8,0,0">
+                        <Button x:Name="ResetBtn" Content="Reset All Settings to Defaults"
+                                Click="ResetBtn_Click" Padding="16,8,16,8" CornerRadius="4" />
+                        <Button x:Name="ExportSettingsBtn" Content="Export Settings JSON"
+                                Click="ExportSettingsBtn_Click" Padding="16,8,16,8" CornerRadius="4" />
+                    </StackPanel>
 
                     <!-- Status message -->
                     <TextBlock x:Name="StatusText" Text="" FontSize="12"

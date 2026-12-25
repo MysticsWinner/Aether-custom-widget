@@ -28,13 +28,25 @@ public sealed partial class SecurityPage : Page
             }
         };
 
+        this.Loaded += (_, _) =>
+        {
+            _ = _vm.LoadSecurityStatusCommand.ExecuteAsync(null);
+            DashboardLogger.Debug(LogSource, "SecurityPage loaded & refreshing security audit");
+        };
+
         this.Unloaded += (_, _) => DashboardLogger.Debug(LogSource, "SecurityPage unloaded");
-        DashboardLogger.Debug(LogSource, "SecurityPage loaded");
+        DashboardLogger.Debug(LogSource, "SecurityPage constructed");
     }
 
     private void RefreshBtn_Click(object sender, RoutedEventArgs e)
     {
         DashboardLogger.Info(LogSource, "Refresh Security Audit clicked");
         _ = _vm.LoadSecurityStatusCommand.ExecuteAsync(null);
+    }
+
+    private void VerifyChainBtn_Click(object sender, RoutedEventArgs e)
+    {
+        DashboardLogger.Info(LogSource, "Verify Audit Chain clicked");
+        _ = _vm.VerifyAuditChainAsync();
     }
 }

@@ -143,7 +143,7 @@
             </NavigationView.PaneFooter>
 
             <!-- ── Page Content ── -->
-            <Frame x:Name="ContentFrame" Padding="0" />
+            <Frame x:Name="ContentFrame" Padding="0" Background="{StaticResource AetherSurfaceBrush}" />
         </NavigationView>
     </Grid>
 </Window>

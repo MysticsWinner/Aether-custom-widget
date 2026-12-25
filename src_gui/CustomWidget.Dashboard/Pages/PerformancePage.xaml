@@ -103,7 +103,7 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16">
                             <TextBlock x:Name="NetRecvText" Text="↓ 0 B/s" FontSize="13" Foreground="{StaticResource AetherNetBrush}" />
-                            <TextBlock x:Name="NetSentText" Text="↑ 0 B/s" FontSize="13" Foreground="#FF8A65" />
+                            <TextBlock x:Name="NetSentText" Text="↑ 0 B/s" FontSize="13" Foreground="{StaticResource AetherNetSentBrush}" />
                         </StackPanel>
                     </Grid>
                     <lvc:CartesianChart x:Name="NetChart" Height="160"
