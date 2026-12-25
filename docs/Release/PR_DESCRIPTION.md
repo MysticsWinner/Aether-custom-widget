@@ -381,4 +381,146 @@ Every architectural claim has been hardened, validated against the Windows runti
   - `aether-v0.7.0-x86_64-pc-windows-msvc.zip`: `2,568,738` bytes
 - **Security Summary:** Owner-only IPC SDDL, remote pipe rejection, PID verification, Lua stdlib stripping + 16 MB memory cap, strict 64-hex SHA-256 atomic update verification, and adversarial test coverage for path/null/UNC evasions, Ed25519/CIDv1 tamper rejection, audit chain integrity, and domain/rate-limit firewall rules.
 
+---
+
+## 🎨 WinUI 3 Dashboard Overhaul, Dynamic Multi-Theme Engine, 75 Iterative FR+NFR Pairs (`FR-028`–`FR-102`) & Zero-Residue Hardening (Delta vs `ee5522f` / `main`)
+
+### 1. Executive Summary
+This PR delivers a comprehensive end-to-end WinUI 3 Dashboard (`CustomWidget.Dashboard`) and Rust `core_engine` reliability, theming, UX, and diagnostics upgrade across **72 files (+6,895 / -1,136 lines)**:
+- **Resolved all reported WinUI 3 Dashboard defects**: Services pane now reflects live externally launched `core_engine.exe` instances (`launch.ps1`), Widgets pane reliably discovers/loads/unloads/inspects/hot-reloads widgets with observable UI updates, Marketplace renders an intentional **Under Development Preview** pane, and switching themes dynamically updates every surface, text element, chart axis, titlebar caption, and log console with verified WCAG 2.1 contrast.
+- **Dynamic, Extensible Multi-Theme Engine**: Shipped **9 WCAG 2.1-verified built-in themes** (`dark`, `light`, `system`, `nord`, `high_contrast`, `solarized_light`, `solarized_dark`, `catppuccin_mocha`, `emerald_forest`), automatic `%LOCALAPPDATA%\Aether\themes\*.theme.json` custom theme discovery, live accent-color override, accessibility font-scale (`[0.85, 1.50]`), and in-place `SolidColorBrush` mutation so future themes require zero XAML edits.
+- **75 Iterative Functional & Non-Functional Requirements (`FR-028`–`FR-102` + `NFR-028`–`NFR-102`)**: Specified in [`docs/Project/FR_NFR_ITERATIVE_SPEC.md`](../Project/FR_NFR_ITERATIVE_SPEC.md), indexed in [`docs/Project/FUNCTIONAL_REQUIREMENTS.md`](../Project/FUNCTIONAL_REQUIREMENTS.md) (**102 total completed FRs**), and verified across **570 automated tests** (**467 Rust + 103 C# GUI**, `+33 tests`, `0 failures`, `0 warnings`), including dual live `core_engine.exe` Named Pipe E2E suites.
+- **Comprehensive Logging & Verified Zero-Residue Lifecycle**: Unified 5 MiB × 3 rolling log rotation in both Rust (`DualEngineLogWriter` → `logs/engine.log`) and C# (`DashboardLogger` → `logs/dashboard.log`), removed `logs/engine.log` cross-process file-lock contention, and added `IResidueCleanupService` verifying `CORE_ENGINE_PROCS=0` and `STALE_TMP_COUNT=0`.
+
+---
+
+### 2. Bug Fixes
+| Area | Root Cause | Resolution |
+|---|---|---|
+| **Services Pane — External Engine Not Shown** | `ServicesViewModel` tracked only locally spawned `Process` handles (`IProcessManagerService`) instead of live IPC `GetDiagnostics` status when `core_engine` was launched via `launch.ps1`. | Enriched Rust `GetDiagnostics` with `pid`, `uptime_secs`, `origin`, `active_connections`, `total_commands`, and `subsystems`. Wired `ServicesViewModel` to sync live IPC engine state, show running PID/origin (`External (launch.ps1)` vs `Dashboard-Managed`), and marshal `Subsystems` updates onto the UI thread (`FR-028`–`FR-033`). |
+| **Theme Switching Unreadable Elements** | Changing theme flipped root `RequestedTheme` to Light while hardcoded dark hex brushes (`#0B1020`, `#111827`, `#E5E7EB`, etc.) across all 13 XAML pages, `HealthToColorConverter`, `PerformancePage` charts, `DiagnosticsPage` console, and `MainWindow` titlebar stayed dark-only. | Replaced all hardcoded page hex brushes with semantic `Aether*Brush` keys mutated in-place by `ThemeManagerService`, updated `HealthToColorConverter` to resolve live theme resources safely, synced SkiaSharp chart axis paints + Win32 titlebar caption colors on `ThemeChanged` (`FR-046`–`FR-054`). |
+| **Widgets Pane Broken Discovery, Toggles & Picker** | `WidgetInfo` was non-observable, `DiscoverWidgets` scanned unfiltered workspace paths, `FileOpenPicker` lacked a valid `MainWindow` HWND, search debounce mutated collections off-UI-thread, and flyout sliders fired loops during programmatic updates. | Converted `WidgetInfo` to `ObservableObject`, implemented targeted Rust `DiscoverWidgets` merged with persisted `WidgetConfigStore` options, fixed `InitializeWithWindow` HWND via `App.Current.MainWindow`, marshaled debounced search to `DispatcherQueue`, and guarded quick-settings flyout handlers (`FR-034`–`FR-040`). |
+| **Marketplace Broken UX** | Marketplace page exposed broken live store actions against an unfinished remote backend. | Replaced with an intentional **Under Development Preview** page with clear roadmap status, planned capabilities, and quick navigation back to installed Widgets (`FR-041`–`FR-045`). |
+| **Cached Page `Loaded`/`Unloaded` Freezes** | Pages with `NavigationCacheMode="Enabled"` unsubscribed from IPC/theme events on `Unloaded` without re-subscribing symmetrically on subsequent `Loaded` navigations. | Standardized symmetric `Loaded`/`Unloaded` subscription lifecycle across all cached WinUI 3 pages (`FR-060`). |
+| **Profiles IPC Protocol Mismatch** | `ProfilesViewModel` sent malformed `{"type":"GetActiveProfile"}` instead of unit enum variant `"GetActiveProfile"` and lacked auto-load on open. | Fixed IPC JSON serialization, added auto-load, and added stateful `active_profile` + 5 canonical profiles (`work`, `gaming`, `creative`, `minimal`, `presentation`) to Rust `ipc_server.rs` (`FR-064`, `FR-093`). |
+| **Snapshots ID Desync** | `SnapshotsViewModel` ignored engine-assigned `snapshot.id` values from `CreateSnapshot` responses. | Parsed authoritative engine-assigned `snapshot.id` and wired Export/Import + SHA-256 integrity fingerprinting (`FR-065`, `FR-091`). |
+| **Cross-Process `logs/engine.log` File-Lock Contention** | Both Rust `DualEngineLogWriter` and C# `ProcessManagerService.WriteToEngineLog` opened `logs/engine.log` concurrently (caught by live E2E test `FR-102`). | Removed redundant C# writes to `logs/engine.log` so Rust owns `logs/engine.log` exclusively while C# owns `logs/dashboard.log` (`FR-070`, `FR-071`, `FR-102`). |
+| **Safe Mode Structured JSON Parsing** | Rust `GetLaunchMode` returned `{"SafeMode":{"reason":"..."}}` which rendered raw JSON in Services pane (caught by live E2E test `FR-102`). | Updated `ServicesViewModel.RefreshRecoveryAndWatchdogAsync()` to parse structured Safe Mode JSON into `"Safe Mode (<reason>)"` and added one-click `ExitSafeModeAsync()` recovery (`FR-085`, `FR-102`). |
+
+---
+
+### 3. New Features (`FR-028` – `FR-102` + Paired `NFR-028` – `NFR-102`)
+1. **Dynamic Multi-Theme & Accessibility System (`ThemeManagerService`, `AetherThemeDefinition`)**:
+   - **9 Built-in WCAG 2.1 Themes**: `dark`, `light`, `system`, `nord`, `high_contrast`, `solarized_light`, `solarized_dark`, `catppuccin_mocha`, `emerald_forest` (contrast-checked: normal text $\ge 4.5:1$, high contrast $\ge 7.0:1$).
+   - **Extensible Custom Themes**: Auto-discovers `%LOCALAPPDATA%\Aether\themes\*.theme.json`, supports runtime registration, JSON export, token diffing against active theme, live accent-color swatch overrides, and `[0.85, 1.50]` global font scaling.
+   - **Accessibility**: `AutomationProperties.Name` on all 13 navigation items, `LargeTextEnabled`, and `ReduceMotionEnabled`.
+2. **Global Power-User Productivity (`CommandPaletteService`, `MainWindow`)**:
+   - `Ctrl+K` fuzzy **Command Palette** across navigation pages, theme switching, engine lifecycle, diagnostics, and residue cleanup.
+   - `Ctrl+Shift+T` instant theme cycling and `Ctrl+1..9` direct page jump shortcuts.
+3. **Services, Watchdog & IPC Resilience (`ServicesViewModel`, `NamedPipeClient`, `AetherIpcService`)**:
+   - Split Named Pipe connect (`500 ms`) vs I/O (`5000 ms`) timeouts with atomic connection/command/error counters.
+   - Watchdog heartbeat & Safe Mode reason inspection + `ExitSafeMode` recovery button.
+   - Direct compiled `core_engine.exe` binary launch preference over slow `cargo run`.
+4. **Widgets Power Controls (`WidgetsViewModel`, `WidgetsPage`)**:
+   - Manifest **Validate**, **Lint**, **Inspect**, and **Hot-Reload** actions directly from the dashboard.
+   - Per-widget scale (`[0.5, 2.0]`) and non-overlapping 16px-grid-snapped canvas layout presets (`top_right_stack`, `corner_dock`, `horizontal_bar`).
+5. **Telemetry Alerts, Performance Export & AI/Security/Diagnostics**:
+   - `ITelemetryAlertService` with cooldown hysteresis (CPU/RAM/GPU thresholds) surfaced in `OverviewPage`.
+   - `PerformancePage` Pause/Resume live capture, Clear History, and RFC-4180 CSV export.
+   - `SecurityPage` live `VerifyAuditChain` integrity check and interactive Network Policy Firewall probe.
+   - `AiComposerViewModel` real Rust `SynthesizeDesktop` JSON parsing and live IPC application (`SetThemeMode` + `SetDesktopProfile`).
+   - `SettingsPage` dynamic theme picker, accent swatches, Export Theme JSON, `DevModeEnabled`, `AggressiveGcEnabled`, atomic `settings.json` writes, and Settings JSON Export/Import.
+   - `DiagnosticsPage` Event Recorder (`Start`/`Stop`/`Replay`), Prometheus metrics viewer, atomic redacted Support Bundle export, manual GC trigger, and `IResidueCleanupService` audit/purge.
+6. **Rust `core_engine` Enhancements (`ipc_server.rs`, `main.rs`)**:
+   - Rolling 5 MiB × 3 `DualEngineLogWriter` (`stdout` + `logs/engine.log`).
+   - Automatic tamper-evident SHA-256 audit block creation and `EventRecorder` capture on mutating IPC commands (`LoadWidget`, `UnloadWidget`, `SetThemeMode`, `SetDesktopProfile`, `CreateSnapshot`, `ExitSafeMode`, etc.).
+   - `launch.ps1 -IncludeGui` optional flag to launch daemon + TUI + WinUI 3 Dashboard together.
+
+---
+
+### 4. Quality of Life (QoL) Enhancements
+- Zero compiler warnings across both Rust (`cargo check --workspace`) and C# (`dotnet build -p:Platform=x64`: `0 warnings, 0 errors`).
+- Atomic `.tmp` + rename writes for settings, exported themes, CSV exports, and support bundles so sudden power loss never corrupts files.
+- Structured session/thread-tagged logging in `logs/dashboard.log` and `logs/engine.log` with automatic 5 MiB × 3 log rotation.
+- Complete documentation sync across [`docs/Project/FR_NFR_ITERATIVE_SPEC.md`](../Project/FR_NFR_ITERATIVE_SPEC.md), [`docs/Project/FUNCTIONAL_REQUIREMENTS.md`](../Project/FUNCTIONAL_REQUIREMENTS.md), [`docs/Project/FEATURE_STATUS.md`](../Project/FEATURE_STATUS.md), [`docs/GUI/Dashboard.md`](../GUI/Dashboard.md), [`docs/GUI/Settings.md`](../GUI/Settings.md), and [`docs/GUI/Diagnostics.md`](../GUI/Diagnostics.md).
+
+---
+
+### 5. Architecture & Design Updates
+
+```mermaid
+flowchart LR
+    subgraph WinUI["WinUI 3 Dashboard (CustomWidget.Dashboard)"]
+        TM["ThemeManagerService<br/>9 Built-in WCAG Themes + *.theme.json"]
+        CP["CommandPaletteService<br/>Ctrl+K / Shortcuts"]
+        VM["13 MVVM ViewModels<br/>Symmetric Loaded/Unloaded"]
+        AL["TelemetryAlertService<br/>Cooldown Hysteresis"]
+        RC["ResidueCleanupService<br/>Process + .tmp Audit"]
+        DL["DashboardLogger<br/>5 MiB x 3 Rolling"]
+        IPC_C["NamedPipeClient<br/>500ms Connect / 5s I/O"]
+    end
+
+    subgraph Engine["Rust core_engine Daemon"]
+        IPC_S["IPC Named Pipe Server<br/>Owner-Only SDDL + PID Check"]
+        AUD["SHA-256 Audit Chain<br/>+ EventRecorder"]
+        WD["WidgetConfigStore<br/>+ Targeted DiscoverWidgets"]
+        EL["DualEngineLogWriter<br/>5 MiB x 3 Rolling"]
+    end
+
+    TM -- "In-place SolidColorBrush mutation<br/>+ Titlebar / SkiaSharp sync" --> VM
+    CP --> VM
+    AL --> VM
+    VM --> IPC_C
+    IPC_C <== "\\\\.\\pipe\\CustomWidgetEngineControlPipe" ==> IPC_S
+    IPC_S --> AUD
+    IPC_S --> WD
+    VM --> DL
+    RC --> DL
+    IPC_S --> EL
+```
+
+#### Key Design Trade-Off Analysis
+1. **In-Place `SolidColorBrush.Color` Mutation vs Rebuilding XAML Resource Dictionaries**:
+   - *Alternatives considered*: Swapping `ResourceDictionary.MergedDictionaries` on every theme change vs mutating existing `SolidColorBrush` instances in place.
+   - *Rationale*: WinUI 3 `{StaticResource}` bindings resolve once at XAML parse time and would NOT refresh on dictionary swap. Mutating existing `SolidColorBrush.Color` values in place guarantees instant (`< 16 ms`) re-theming across all 13 cached pages while still updating `ElementTheme` for native WinUI controls.
+2. **Exclusive Log File Ownership (`engine.log` vs `dashboard.log`)**:
+   - *Alternatives considered*: Shared append stream between C# and Rust vs single-owner rolling files.
+   - *Rationale*: Concurrent cross-process writes on Windows cause sharing violations and interleaved partial lines (reproduced in E2E test `FR-102`). Splitting ownership eliminates lock contention and enables deterministic 5 MiB × 3 rotation.
+3. **Split Named Pipe Timeouts (`500 ms` connect / `5000 ms` I/O)**:
+   - *Alternatives considered*: Single uniform timeout (`2000 ms`).
+   - *Rationale*: Fast connect failure (`500 ms`) keeps the WinUI 3 dashboard responsive when the daemon is offline, while a `5000 ms` I/O window prevents false timeouts during heavier commands (`DiscoverWidgets`, `CreateSnapshot`, `LintWidgetDirectory`).
+
+---
+
+### 6. Benchmarks & Performance Metrics
+| Operation / NFR Target | Measured / Enforced Budget | Verification |
+|---|---|---|
+| Dynamic Theme Switch (`NFR-046`) | `< 16 ms` single-frame in-place brush update | `ThemeManagerAndVisualTests` |
+| Targeted Widget Discovery (`NFR-034`) | `< 50 ms` targeted `crates/` scan (no full-repo crawl) | Rust `ipc_server` + `WinAppIterativeFrNfrTests` |
+| Command Palette Fuzzy Search (`NFR-078`) | `< 2 ms` sub-millisecond scoring over registered commands | `Wave2FrNfrTests` |
+| Telemetry Alert Evaluation (`NFR-083`) | `< 0.1 ms` per tick with cooldown hysteresis | `Wave2FrNfrTests` |
+| Named Pipe Offline Detection (`NFR-029`) | `500 ms` connect timeout / `5000 ms` I/O timeout | `NamedPipeClient` + Live E2E |
+| Residue Cleanup Audit (`NFR-072`) | `< 50 ms` scan (`CORE_ENGINE_PROCS=0`, `STALE_TMP_COUNT=0`) | `WinAppIterativeFrNfrTests` + Live E2E |
+
+---
+
+### 7. Test Count Comparison (vs `main` / `ee5522f`)
+| Test Suite | Base (`main` @ `ee5522f`) | This PR (`cez/614acaee`) | Delta | Status |
+|---|---:|---:|---:|---|
+| **Rust Workspace (`cargo test --workspace -- --test-threads=1`)** | 461 | **467** | **+6** | **467 passed, 0 failed, 0 ignored** |
+| **C# WinUI 3 GUI (`dotnet test src_gui/CustomWidget.Dashboard.Tests`)** | 76 | **103** | **+27** | **103 passed, 0 failed, 0 skipped** |
+| **Total Automated Tests** | **537** | **570** | **+33** | **100% Pass Rate** |
+| **Compiler Warnings (`cargo check` & `dotnet build -p:Platform=x64`)** | 0 | **0** | **0** | **Clean** |
+
+- Includes **2 full live `core_engine.exe` Named Pipe E2E suites** (`Test_FR077_NFR077_*` and `Test_FR102_NFR102_*`) validating IPC diagnostics, Safe Mode exit, discovery, profile switching, audit verification, rolling logs, and zero process/temp residue.
+
+---
+
+### 8. Security & Zero-Residue Review
+- **IPC Isolation Preserved**: Owner-only SDDL (`D:(A;;GA;;;OW)(A;;GA;;;BA)(A;;GA;;;SY)`), `reject_remote_clients(true)`, and client PID verification remain enforced on every Named Pipe connection.
+- **Tamper-Evident Audit Trail**: Every mutating IPC command records a SHA-256-chained audit block verifiable directly from the Dashboard (`SecurityPage` → `VerifyAuditChain`).
+- **Atomic Persistence & Redacted Bundles**: Theme JSON exports, settings saves, and diagnostic support bundles write via `.tmp` + atomic replace; support bundles exclude secrets/tokens.
+- **Zero-Residue Verified**: `IResidueCleanupService` purges stale `.tmp` artifacts and shuts down dashboard-owned engine processes on exit; verified `CORE_ENGINE_PROCS=0` and `STALE_TMP_COUNT=0`.
+
+
 
