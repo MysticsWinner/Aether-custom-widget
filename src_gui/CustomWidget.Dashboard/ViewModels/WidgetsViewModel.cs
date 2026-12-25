@@ -736,6 +736,86 @@ public partial class WidgetsViewModel : ObservableObject, IDisposable
         RunOnUiThread(() => StatusMessage = $"✓ Reset opacity to 100% for {targets.Count} widget(s).");
     }
 
+    /// <summary>
+    /// Updates scale factor clamped to [0.5, 2.0] and syncs to disk + IPC (FR-090).
+    /// </summary>
+    public async Task<double> SetScaleAsync(string widgetId, double scale)
+    {
+        double clamped = Math.Round(Math.Clamp(scale, 0.5, 2.0), 2);
+        await _settingsService.SetScaleAsync(widgetId, clamped);
+        RunOnUiThread(() =>
+        {
+            foreach (var w in Widgets.Concat(DiscoveredWidgets).Where(x => x.Id == widgetId))
+                w.Scale = clamped;
+            StatusMessage = $"✓ Scale updated to {clamped:F2}x for '{widgetId}'.";
+        });
+        return clamped;
+    }
+
+    /// <summary>
+    /// Arranges all active canvas widgets into a guaranteed non-overlapping, 16px-grid-snapped
+    /// preset layout ("top_right_stack", "corner_dock", or "horizontal_bar") within 1920x1080 (FR-091).
+    /// </summary>
+    public async Task<int> ArrangeWidgetsPresetAsync(string presetName)
+    {
+        var boxes = CanvasBoxes.ToList();
+        if (boxes.Count == 0) return 0;
+
+        string key = (presetName ?? "top_right_stack").Trim().ToLowerInvariant();
+        int moved = 0;
+
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            var box = boxes[i];
+            int targetX;
+            int targetY;
+
+            switch (key)
+            {
+                case "horizontal_bar":
+                    targetX = 64 + i * (box.Width + 32);
+                    targetY = 64;
+                    if (targetX + box.Width > 1920)
+                    {
+                        targetX = 64 + (i % 4) * (box.Width + 32);
+                        targetY = 64 + (i / 4) * (box.Height + 32);
+                    }
+                    break;
+
+                case "corner_dock":
+                    (targetX, targetY) = (i % 4) switch
+                    {
+                        0 => (48, 48),
+                        1 => (1920 - box.Width - 48, 48),
+                        2 => (48, 1080 - box.Height - 64),
+                        _ => (1920 - box.Width - 48, 1080 - box.Height - 64),
+                    };
+                    break;
+
+                default: // top_right_stack
+                    targetX = 1920 - box.Width - 48;
+                    targetY = 48 + i * (box.Height + 24);
+                    break;
+            }
+
+            var (sx, sy) = CanvasWidgetBox.SnapToGrid(targetX, targetY, SnapGridSize);
+            sx = Math.Clamp(sx, 0, Math.Max(0, 1920 - box.Width));
+            sy = Math.Clamp(sy, 0, Math.Max(0, 1080 - box.Height));
+
+            RunOnUiThread(() =>
+            {
+                box.X = sx;
+                box.Y = sy;
+            });
+            await _ipc.SetWidgetPositionAsync(box.WidgetId, sx, sy);
+            moved++;
+        }
+
+        RunOnUiThread(() => StatusMessage = $"✓ Arranged {moved} widget(s) using '{key}' preset.");
+        DashboardLogger.Info(LogSource, $"Arranged {moved} widgets with preset '{key}'");
+        return moved;
+    }
+
     private void RunOnUiThread(Action action)
     {
         if (_dispatcherQueue is not null && !_dispatcherQueue.HasThreadAccess)

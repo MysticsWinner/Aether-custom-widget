@@ -69,6 +69,9 @@
                         <TextBlock x:Name="IpcStatsText" Text=""
                                    FontSize="12" FontFamily="Consolas"
                                    Foreground="{StaticResource AetherTextDimBrush}" />
+                        <TextBlock x:Name="RecoveryStatsText" Text=""
+                                   FontSize="12" FontFamily="Consolas"
+                                   Foreground="{StaticResource AetherTextSecondaryBrush}" />
                         <TextBlock x:Name="BusyText" Text=""
                                    FontSize="12" Foreground="{StaticResource AetherWarningBrush}" />
                     </StackPanel>

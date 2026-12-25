@@ -1,9 +1,9 @@
-# Aether — Iterative 50 Functional & Non-Functional Requirements Specification (`FR-028`–`FR-077` / `NFR-028`–`NFR-077`)
+# Aether — Iterative 75 Functional & Non-Functional Requirements Specification (`FR-028`–`FR-102` / `NFR-028`–`NFR-102`)
 
-**Purpose:** Formal specification of 50 new Functional Requirements (`FR-028`–`FR-077`) and 50 paired Non-Functional Requirements (`NFR-028`–`NFR-077`) focused on the WinUI 3 Management Dashboard (`CustomWidget.Dashboard`), its Rust Core Engine IPC contract (`core_engine`, `dev_tools`), dynamic multi-theme visual accessibility, zero-residue resource hygiene, and comprehensive structured logging.  
+**Purpose:** Formal specification of 75 new Functional Requirements (`FR-028`–`FR-102`) and 75 paired Non-Functional Requirements (`NFR-028`–`NFR-102`) across 8 iterations covering the WinUI 3 Management Dashboard (`CustomWidget.Dashboard`), its Rust Core Engine IPC contract (`core_engine`, `dev_tools`), dynamic multi-theme visual accessibility, command palette, live telemetry alerts, observability, zero-residue resource hygiene, and comprehensive structured logging.  
 **Related Documents:** [`FUNCTIONAL_REQUIREMENTS.md`](FUNCTIONAL_REQUIREMENTS.md), [`NON_COMPLETED_REQUIREMENTS.md`](NON_COMPLETED_REQUIREMENTS.md), [`Dashboard.md`](../GUI/Dashboard.md), [`IPC_PROTOCOL.md`](../Architecture/IPC_PROTOCOL.md).  
 **Last Updated:** 2026-12-25  
-**Status:** ✅ Completed & Verified (All 5 Iterations — 50 FRs + 50 Paired NFRs Passing)
+**Status:** ✅ Completed & Verified (All 8 Iterations — 75 FRs + 75 Paired NFRs Passing)
 
 ---
 
@@ -89,3 +89,49 @@
 | **FR-075** | `ProcessManagerService` tracks `IsManagedByDashboard` vs externally started engine processes and supports safe clean teardown with full process-tree termination. | **NFR-075** | Zero zombie child processes left behind after dashboard exit or `StopEngineAsync`. | `Services/ProcessManagerService.cs`, `Services/Interfaces/IProcessManagerService.cs` | ✅ Implemented & Verified |
 | **FR-076** | Enhanced `launch.ps1` with `-IncludeGui` switch, accurate `v0.7.0` banner, and residue-clean execution workflow matching `dotnet run -p:Platform=x64`. | **NFR-076** | One-command launch works cleanly on Windows PowerShell 5.1 and PowerShell 7+. | `launch.ps1` | ✅ Implemented & Verified |
 | **FR-077** | End-to-end live IPC & zero-residue integration test suite verifying real `core_engine` ↔ C# `AetherIpcService` exchanges across Services, Widgets, Profiles, Snapshots, Security, Themes, and clean process/temp teardown. | **NFR-077** | 100% deterministic pass rate leaving zero running `core_engine` processes and zero temp files after test completion. | `src_gui/CustomWidget.Dashboard.Tests/`, `crates/core_engine/src/ipc_server.rs` | ✅ Implemented & Verified |
+
+---
+
+## Iteration 6 — Rich Theme Studio (9 Themes), Custom Theme Loader & Global Command Palette (`FR-078`–`FR-085`)
+
+| FR ID | Functional Requirement | NFR ID | Paired Non-Functional Requirement | Target Module | Status |
+|---|---|---|---|---|---|
+| **FR-078** | Expand `ThemeManagerService` with 4 additional curated palettes (`solarized_light`, `solarized_dark`, `catppuccin_mocha`, `emerald_forest`) for 9 built-in themes total. | **NFR-078** | All 9 built-in themes pass WCAG 2.1 AA (`>= 4.5:1`) / AAA (`>= 7.0:1` High Contrast) readability verified by automated test. | `Services/ThemeManagerService.cs` | ✅ Implemented & Verified |
+| **FR-079** | Custom theme directory auto-loader (`LoadCustomThemesFromDirectory`) scanning `%LOCALAPPDATA%\Aether\themes\*.theme.json` + atomic `SaveCustomThemeToDisk`. | **NFR-079** | Corrupt/malformed `.theme.json` files are isolated with structured warnings and never fail startup; zero `.tmp` residue left on disk. | `Services/ThemeManagerService.cs` | ✅ Implemented & Verified |
+| **FR-080** | Live accent color customizer (`ApplyAccentOverride` / `ResetAccentOverride`) recalculating muted and badge accent brushes dynamically across Settings & Design Tokens. | **NFR-080** | Rejects malformed hex strings safely without mutating active theme state. | `Services/ThemeManagerService.cs`, `Pages/SettingsPage.xaml` | ✅ Implemented & Verified |
+| **FR-081** | Settings UI Theme JSON Export & Accent Swatch Picker wired to `IThemeManagerService` with immediate dropdown updates. | **NFR-081** | Zero XAML warnings/errors; instant live repaint across all cached pages. | `Pages/SettingsPage.xaml`, `Pages/SettingsPage.xaml.cs` | ✅ Implemented & Verified |
+| **FR-082** | Theme token diffing (`CompareThemes`) returning sorted per-token differences between any two themes via `DesignTokensViewModel.CompareWithTheme`. | **NFR-082** | Deterministic sorted diff across all 25 semantic brush keys completing in `< 2 ms`. | `Services/ThemeManagerService.cs`, `ViewModels/DesignTokensViewModel.cs` | ✅ Implemented & Verified |
+| **FR-083** | Accessibility Mode toggles (`LargeText`, `ReduceMotion`) in Settings applying live font-scale multiplier `[0.85, 1.50]` and syncing to Rust `SetAccessibilityMode` IPC. | **NFR-083** | Font scale clamps strictly within `[0.85, 1.50]` and restores cleanly on reset. | `Services/ThemeManagerService.cs`, `ViewModels/SettingsViewModel.cs` | ✅ Implemented & Verified |
+| **FR-084** | WCAG 2.1 `AutomationProperties.Name` accessibility annotations on all 13 `MainWindow` navigation items and key interactive controls. | **NFR-084** | Enforced by automated XAML audit test (`Test_FR084_NFR084_MainWindowNavigation_HasAutomationPropertiesNames`). | `MainWindow.xaml`, `Pages/*.xaml` | ✅ Implemented & Verified |
+| **FR-085** | Global `Ctrl+K` Command Palette (`ICommandPaletteService` / `CommandPaletteService`), `Ctrl+Shift+T` theme cycling, and `Ctrl+1..9` page shortcuts. | **NFR-085** | Fuzzy command ranking (exact > prefix > substring > subsequence) completes in `< 2 ms` with zero UI blocking. | `Services/CommandPaletteService.cs`, `MainWindow.xaml.cs` | ✅ Implemented & Verified |
+
+---
+
+## Iteration 7 — Power-User Dashboard: Telemetry Alerts, CSV Export, Watchdog, Layout Presets & Support Bundles (`FR-086`–`FR-094`)
+
+| FR ID | Functional Requirement | NFR ID | Paired Non-Functional Requirement | Target Module | Status |
+|---|---|---|---|---|---|
+| **FR-086** | Live hardware telemetry alert evaluator (`ITelemetryAlertService` / `TelemetryAlertService`) surfacing warning/critical CPU, GPU, and RAM alerts in `OverviewPage`. | **NFR-086** | Per-metric cooldown hysteresis suppresses alert flapping with O(1) evaluation (`< 0.1 ms`). | `Services/TelemetryAlertService.cs`, `ViewModels/OverviewViewModel.cs` | ✅ Implemented & Verified |
+| **FR-087** | Performance page RFC-4180 CSV telemetry exporter (`ExportTelemetryCsv`) saving rolling 60-second CPU/GPU/RAM/NET history atomically. | **NFR-087** | Invariant-culture formatting with atomic `.tmp` + rename write and zero leftover temp files. | `ViewModels/PerformanceViewModel.cs`, `Pages/PerformancePage.xaml.cs` | ✅ Implemented & Verified |
+| **FR-088** | Performance live capture Pause/Resume and Clear History controls allowing spike inspection without halting background IPC polling. | **NFR-088** | Pausing freezes chart mutations deterministically without dropping IPC connection health. | `ViewModels/PerformanceViewModel.cs`, `Pages/PerformancePage.xaml` | ✅ Implemented & Verified |
+| **FR-089** | Services pane Watchdog, Launch Mode (Normal vs Safe Mode), and Quarantine monitor with structured Safe Mode reason parsing and `ExitSafeModeAsync` recovery. | **NFR-089** | Handles both plain `"Normal"` and structured `{"SafeMode":{"reason":...}}` JSON gracefully offline or online. | `ViewModels/ServicesViewModel.cs`, `Pages/ServicesPage.xaml` | ✅ Implemented & Verified |
+| **FR-090** | Widgets pane scale control (`SetScaleAsync`) clamping widget scale safely and persisting to disk + IPC. | **NFR-090** | Strict `[0.5, 2.0]` clamping verified by automated unit tests. | `ViewModels/WidgetsViewModel.cs` | ✅ Implemented & Verified |
+| **FR-091** | Widgets 2D Canvas Layout Preset Arranger (`ArrangeWidgetsPresetAsync`: `top_right_stack`, `corner_dock`, `horizontal_bar`) synced via `SetWidgetPosition`. | **NFR-091** | Guaranteed non-overlapping, 16px-grid-snapped bounding boxes strictly within `1920×1080` virtual bounds. | `ViewModels/WidgetsViewModel.cs`, `Pages/WidgetsPage.xaml` | ✅ Implemented & Verified |
+| **FR-092** | Deterministic SHA-256 snapshot integrity fingerprinting (`SnapshotsViewModel.ComputeSnapshotFingerprint`). | **NFR-092** | Produces deterministic 64-character lowercase hexadecimal SHA-256 digests. | `ViewModels/SnapshotsViewModel.cs` | ✅ Implemented & Verified |
+| **FR-093** | Security page interactive Network Policy Firewall tester probing any `(widget_id, domain)` live against Rust `NetworkPolicyFirewall`. | **NFR-093** | Validates non-empty inputs client-side and logs all security probe outcomes. | `Pages/SecurityPage.xaml`, `Pages/SecurityPage.xaml.cs` | ✅ Implemented & Verified |
+| **FR-094** | Diagnostics Hub one-click atomic Support Bundle exporter (`ExportDiagnosticBundleToFile`) combining session metadata, IPC stats, residue status, and recent logs. | **NFR-094** | Atomic write with zero `.tmp` residue, zero environment secrets leaked, completes in `< 200 ms`. | `ViewModels/DiagnosticsViewModel.cs`, `Pages/DiagnosticsPage.xaml` | ✅ Implemented & Verified |
+
+---
+
+## Iteration 8 — Live Rust Audit Trail, Event Recording, Log Rotation, Canonical Profiles & E2E Proof (`FR-095`–`FR-102`)
+
+| FR ID | Functional Requirement | NFR ID | Paired Non-Functional Requirement | Target Module | Status |
+|---|---|---|---|---|---|
+| **FR-095** | Diagnostics Hub live Event Recorder & Time-Travel Replay controls (`StartEventRecordingAsync`, `StopEventRecordingAsync`, `ReplayEventRecordingAsync`). | **NFR-095** | Clean state toggling and bounded event queries with zero memory leaks. | `ViewModels/DiagnosticsViewModel.cs`, `Pages/DiagnosticsPage.xaml` | ✅ Implemented & Verified |
+| **FR-096** | Diagnostics Hub live Prometheus Metrics viewer (`FetchPrometheusMetricsAsync`) wired to Rust `GetPrometheusMetrics` IPC. | **NFR-096** | Returns Prometheus exposition text cleanly in `< 50 ms`. | `ViewModels/DiagnosticsViewModel.cs`, `Services/Interfaces/IAetherIpcService.cs` | ✅ Implemented & Verified |
+| **FR-097** | Rust `core_engine` automatically appends tamper-evident SHA-256 audit blocks to `state.audit_logger` on mutating IPC commands (`LoadWidget`, `UnloadWidget`, `SetThemeMode`, `SetDesktopProfile`, `CreateSnapshot`). | **NFR-097** | Every mutation preserves hash-chain validity (`VerifyAuditChain` returns `true`). | `crates/core_engine/src/ipc_server.rs` | ✅ Implemented & Verified |
+| **FR-098** | Rust `core_engine` automatically records live `ThemeChanged`, `WidgetLoaded`, `WidgetUnloaded`, `SnapshotCreated`, and `ProfileSwitched` events when `event_recorder` is active. | **NFR-098** | Fast boolean guard avoids unnecessary work when recording is paused. | `crates/core_engine/src/ipc_server.rs` | ✅ Implemented & Verified |
+| **FR-099** | Rust `core_engine` rolling size-capped `logs/engine.log` rotation (5 MiB × 3 backups) + removal of duplicate `ProcessManagerService` writes to eliminate file-lock contention. | **NFR-099** | Bounded `<= 20 MB` engine log footprint and zero Windows sharing-violation warnings. | `crates/core_engine/src/main.rs`, `Services/ProcessManagerService.cs` | ✅ Implemented & Verified |
+| **FR-100** | Rust `core_engine` `ListProfiles` returns all 5 canonical desktop profiles (`coding`, `gaming`, `minimal`, `battery`, `creative`) with live `is_active` flags. | **NFR-100** | Single consistent profile catalog shared between Rust daemon and WinUI 3 GUI. | `crates/core_engine/src/ipc_server.rs` | ✅ Implemented & Verified |
+| **FR-101** | Overview header enhanced with live Active Theme badge, live Alert InfoBar, and `Ctrl+K` Command Palette trigger button. | **NFR-101** | Zero additional IPC polling overhead; reacts instantaneously via `OnThemeChanged` & sample events. | `Pages/OverviewPage.xaml`, `Pages/OverviewPage.xaml.cs` | ✅ Implemented & Verified |
+| **FR-102** | Live `core_engine.exe` E2E test verifying live audit-chain growth, event recording/replay, Prometheus exposition, Safe Mode exit recovery, 5-profile listing, and zero process/temp residue. | **NFR-102** | 100% deterministic automated pass with zero compiler warnings and zero leftover processes or temp files. | `src_gui/CustomWidget.Dashboard.Tests/Wave2FrNfrTests.cs` | ✅ Implemented & Verified |

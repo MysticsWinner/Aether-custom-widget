@@ -19,7 +19,7 @@
 
 | Crate / Subsystem | Status | Test Coverage | Key Evidence & Implementation Notes |
 |---|---|---|---|
-| **`core_engine`** | ✅ **Completed** | 109 tests | Full lifecycle state machine, desktop overlay window, retained Direct2D/DirectWrite, live `Dx11SwapChainPresenter`, owner-only SDDL Named Pipe IPC server with PID check & 1 MiB chunked framing, targeted `DiscoverWidgets` with persisted options, stateful `active_profile`, dual stdout + `logs/engine.log` writer, and WorkerW HWND integration. |
+| **`core_engine`** | ✅ **Completed** | 112 tests | Full lifecycle state machine, desktop overlay window, retained Direct2D/DirectWrite, live `Dx11SwapChainPresenter`, owner-only SDDL Named Pipe IPC server with PID check & 1 MiB chunked framing, targeted `DiscoverWidgets` with persisted options, stateful `active_profile` & 5-profile `ListProfiles`, automatic SHA-256 audit & event recording on IPC mutations, rolling 5 MiB × 3 `logs/engine.log` dual writer, and WorkerW HWND integration. |
 | **`system_providers`** | ✅ **Completed** | 30 tests | Real Win32 API collectors (`CpuProvider`, `MemoryProvider`, `GpuProvider`, `NetProvider`, `BatteryProvider`, `AudioProvider`, `CpuTopologyProvider` via `NtQuerySystemInformation`, `WasapiAudioProvider` via `IAudioMeterInformation`, truthful `CryptoFinancialProvider`), `TelemetryAlertEvaluator`, and `SharedTelemetryCache`. |
 | **`widget_sdk`** | ✅ **Completed** | 36 tests | 6-pillar `WidgetLifecycle` trait, `BatchRenderCanvas`, `RenderCanvas`, `ContrastGuard` (WCAG 2.1 compliance), `AdaptiveRefreshScheduler`, reactive signals, `FileSettingsStore` atomic disk persistence, LRU resource cache, FrameArena, SVG parser, and `PerformanceBudget`. |
 | **`system_pulse_widget`** | ✅ **Completed** | 4 tests | Built-in live system telemetry pulse plugin (`aether.plugin.system_pulse` — CPU%, GPU%, RAM%, reactive signals, alert thresholds). |
@@ -51,10 +51,10 @@
 ---
 
 ## Comprehensive Test Suite Status
-- **Rust Backend Workspace Tests**: **464 / 464 tests passing** (`cargo test --workspace -- --test-threads=1`; zero `cargo check --workspace` errors).
-- **WinUI 3 GUI & C# SDK MSTest Suite**: **93 / 93 tests passing** (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`; 0 build warnings, including live `core_engine.exe` E2E IPC & zero-residue verification).
-- **Total Combined Test Count**: **557 / 557 tests passing** (100% pass rate).
-- **Functional Requirements**: **77 completed** (`FR-001` – `FR-077`) in [`FUNCTIONAL_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FUNCTIONAL_REQUIREMENTS.md) & [`FR_NFR_ITERATIVE_SPEC.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FR_NFR_ITERATIVE_SPEC.md) · **14 non-completed / partial** (`FR-NC-001` – `FR-NC-014`) in [`NON_COMPLETED_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/NON_COMPLETED_REQUIREMENTS.md).
+- **Rust Backend Workspace Tests**: **467 / 467 tests passing** (`cargo test --workspace -- --test-threads=1`; zero `cargo check --workspace` errors).
+- **WinUI 3 GUI & C# SDK MSTest Suite**: **103 / 103 tests passing** (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`; 0 build warnings, including dual live `core_engine.exe` E2E IPC & zero-residue suites).
+- **Total Combined Test Count**: **570 / 570 tests passing** (100% pass rate).
+- **Functional Requirements**: **102 completed** (`FR-001` – `FR-102`) in [`FUNCTIONAL_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FUNCTIONAL_REQUIREMENTS.md) & [`FR_NFR_ITERATIVE_SPEC.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FR_NFR_ITERATIVE_SPEC.md) · **14 non-completed / partial** (`FR-NC-001` – `FR-NC-014`) in [`NON_COMPLETED_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/NON_COMPLETED_REQUIREMENTS.md).
 
 ---
 
@@ -78,7 +78,7 @@
 | **Settings & About**| ✅ **Completed** | Dynamic multi-theme picker powered by `IThemeManagerService` (`Dark`, `Light`, `System`, `Nord`, `High Contrast` + code/JSON registration, WCAG 2.1 contrast preview), polling interval slider, Dev Mode & Aggressive GC toggles, atomic `settings.json` persistence, JSON export/import, and v0.7.0 version sync (`FR-028`–`FR-037`, `FR-065`–`FR-067`). |
 | **Widget Settings** | ✅ **Completed** | `WidgetSettingsService.cs` per-widget JSON options persistence under `%LOCALAPPDATA%\Aether\widget_settings\<widget_id>.json` + IPC sync. |
 | **Memory & Residue Manager** | ✅ **Completed** | `MemoryManagerService.cs` + `ResidueCleanupService.cs` Win32 `SetProcessWorkingSetSize` working set trimming, forced GC disposal, stale `.tmp`/`.lock` residue cleanup, rolling `DashboardLogger` flush, and clean process-tree teardown (`FR-068`–`FR-075`). |
-| **GUI Test Suite** | ✅ **Completed** | `src_gui/CustomWidget.Dashboard.Tests` automated C# MSTest suite with 93 passing tests covering ViewModels, dynamic themes, WCAG readability, IPC, `WidgetSettingsService`, residue cleanup, and live `core_engine.exe` E2E verification (`FR-077`). |
+| **GUI Test Suite** | ✅ **Completed** | `src_gui/CustomWidget.Dashboard.Tests` automated C# MSTest suite with 103 passing tests covering ViewModels, 9 dynamic themes, WCAG readability, Command Palette, telemetry alerts, CSV export, layout presets, IPC, `WidgetSettingsService`, residue cleanup, and live `core_engine.exe` E2E verification (`FR-077`, `FR-102`). |
 | **NamedPipeClient** | ✅ **Completed** | Async `NamedPipeClientStream` wrapper with split connect timeout (500ms) vs I/O timeout (5000ms), retry backoff, and newline framing (`FR-042`). |
 
 ---

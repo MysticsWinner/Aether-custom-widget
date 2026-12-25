@@ -10,11 +10,24 @@
         <StackPanel Spacing="24">
 
             <!-- ══════ Header ══════ -->
-            <TextBlock Text="Performance" FontSize="{StaticResource AetherFontSizeTitle}"
-                       FontWeight="Bold" Foreground="{StaticResource AetherTextPrimaryBrush}" />
-            <TextBlock Text="Real-time hardware telemetry from the Aether core engine — 60-second rolling window"
-                       FontSize="{StaticResource AetherFontSizeBody}"
-                       Foreground="{StaticResource AetherTextSecondaryBrush}" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="Performance" FontSize="{StaticResource AetherFontSizeTitle}"
+                               FontWeight="Bold" Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                    <TextBlock x:Name="CaptureStatusText" Text="Real-time hardware telemetry from the Aether core engine — 60-second rolling window"
+                               FontSize="{StaticResource AetherFontSizeBody}"
+                               Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Name="PauseBtn" Content="⏸ Pause" Click="PauseBtn_Click" Padding="12,8,12,8" CornerRadius="6" />
+                    <Button x:Name="ClearBtn" Content="🗑 Clear" Click="ClearBtn_Click" Padding="12,8,12,8" CornerRadius="6" />
+                    <Button x:Name="ExportCsvBtn" Content="📄 Export CSV" Click="ExportCsvBtn_Click" Style="{StaticResource AccentButtonStyle}" Padding="12,8,12,8" CornerRadius="6" />
+                </StackPanel>
+            </Grid>
 
             <!-- ══════ CPU Chart ══════ -->
             <Border Style="{StaticResource AetherMetricCard}">

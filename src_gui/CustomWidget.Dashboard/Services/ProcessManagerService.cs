@@ -19,7 +19,6 @@ public sealed class ProcessManagerService : IProcessManagerService
 
     private Process? _engineProcess;
     private readonly string _workspaceRoot;
-    private readonly object _logLock = new();
 
     public string WorkspaceRoot => _workspaceRoot;
 
@@ -123,22 +122,6 @@ public sealed class ProcessManagerService : IProcessManagerService
         return ("cargo", "run -p core_engine");
     }
 
-    private void WriteToEngineLog(string line)
-    {
-        try
-        {
-            string path = Path.Combine(_workspaceRoot, "logs", "engine.log");
-            lock (_logLock)
-            {
-                File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {line}{Environment.NewLine}");
-            }
-        }
-        catch (Exception ex)
-        {
-            DashboardLogger.Warn(LogSource, $"Failed to write engine log: {ex.Message}");
-        }
-    }
-
     public async Task<bool> StartEngineAsync()
     {
         if (IsEngineRunning)
@@ -193,7 +176,6 @@ public sealed class ProcessManagerService : IProcessManagerService
                         var line = await procRef.StandardOutput.ReadLineAsync();
                         if (line is null) break;
                         OnEngineOutput?.Invoke(line);
-                        WriteToEngineLog(line);
                     }
                 }
                 catch (Exception ex)
@@ -211,7 +193,6 @@ public sealed class ProcessManagerService : IProcessManagerService
                         var line = await procRef.StandardError.ReadLineAsync();
                         if (line is null) break;
                         OnEngineOutput?.Invoke(line);
-                        WriteToEngineLog(line);
                     }
                 }
                 catch (Exception ex)

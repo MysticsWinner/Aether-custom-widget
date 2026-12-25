@@ -28,6 +28,7 @@ public partial class PerformanceViewModel : ObservableObject, IDisposable
     private readonly IThemeManagerService? _themeManager;
     private const int MaxPoints = 120; // 60 seconds at 500ms interval
     private bool _disposed;
+    private readonly List<TelemetrySample> _capturedSamples = new();
 
     // ── Observable chart data collections ──
     private readonly ObservableCollection<ObservableValue> _cpuValues = new();
@@ -57,6 +58,8 @@ public partial class PerformanceViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _netRecvCurrent = "0 B/s";
     [ObservableProperty] private string _netSentCurrent = "0 B/s";
+    [ObservableProperty] private bool _isCapturePaused;
+    [ObservableProperty] private string _captureStatusText = "Live capture active";
 
     // ── Chart Series (bound to CartesianChart.Series in XAML) ──
     public ISeries[] CpuSeries { get; }
@@ -159,6 +162,12 @@ public partial class PerformanceViewModel : ObservableObject, IDisposable
 
     private void OnNewSample(TelemetrySample sample)
     {
+        if (IsCapturePaused) return;
+
+        _capturedSamples.Add(sample);
+        while (_capturedSamples.Count > MaxPoints)
+            _capturedSamples.RemoveAt(0);
+
         AddPoint(_cpuValues, sample.CpuPct);
         AddPoint(_gpuValues, sample.GpuPct);
         AddPoint(_ramValues, sample.MemoryUsedGb);
@@ -169,6 +178,59 @@ public partial class PerformanceViewModel : ObservableObject, IDisposable
         UpdateGpuStats(sample);
         UpdateRamStats(sample);
         UpdateNetStats(sample);
+    }
+
+    /// <summary>
+    /// Pauses or resumes live chart capture so spikes can be inspected (FR-088).
+    /// </summary>
+    public void TogglePauseCapture()
+    {
+        IsCapturePaused = !IsCapturePaused;
+        CaptureStatusText = IsCapturePaused ? "Capture paused" : "Live capture active";
+        DashboardLogger.Info(LogSource, $"Performance chart capture: {CaptureStatusText}");
+    }
+
+    /// <summary>
+    /// Clears rolling chart data points and stats (FR-088).
+    /// </summary>
+    public void ClearHistory()
+    {
+        _capturedSamples.Clear();
+        _cpuValues.Clear();
+        _gpuValues.Clear();
+        _ramValues.Clear();
+        _netRecvValues.Clear();
+        _netSentValues.Clear();
+        CpuCurrent = CpuPeak = CpuAverage = "0.0%";
+        GpuCurrent = GpuPeak = GpuAverage = "0.0%";
+        RamCurrent = RamPeak = "0.0 GB";
+        NetRecvCurrent = NetSentCurrent = "0 B/s";
+        CaptureStatusText = "History cleared";
+    }
+
+    /// <summary>
+    /// Formats captured telemetry history as RFC-4180 invariant-culture CSV (FR-087).
+    /// </summary>
+    public string ExportTelemetryCsv()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("timestamp_utc,cpu_pct,gpu_pct,memory_used_gb,memory_total_gb,memory_pct,net_recv_bps,net_sent_bps");
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var s in _capturedSamples)
+        {
+            sb.AppendLine(string.Format(
+                inv,
+                "{0:O},{1:F2},{2:F2},{3:F3},{4:F3},{5:F2},{6},{7}",
+                s.Timestamp.ToUniversalTime(),
+                s.CpuPct,
+                s.GpuPct,
+                s.MemoryUsedGb,
+                s.MemoryTotalGb,
+                s.MemoryPct,
+                s.NetRecvBytesPerSec,
+                s.NetSentBytesPerSec));
+        }
+        return sb.ToString();
     }
 
     private static void AddPoint(ObservableCollection<ObservableValue> values, double newValue)

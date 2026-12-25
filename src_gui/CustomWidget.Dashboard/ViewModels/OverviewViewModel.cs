@@ -25,6 +25,7 @@ public partial class OverviewViewModel : ObservableObject, IDisposable
     private readonly ITelemetryPollerService _poller;
     private readonly IAetherIpcService _ipc;
     private readonly IThemeManagerService _themeManager;
+    private readonly ITelemetryAlertService _alertService;
     private bool _disposed;
 
     // Ping result timer — clears the ping banner after 8 seconds
@@ -46,20 +47,32 @@ public partial class OverviewViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _statusText = "Engine Offline";
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _pingResultText = "";
+    [ObservableProperty] private string _activeThemeBadge = "Theme: Dark";
+    [ObservableProperty] private string _activeAlertText = "";
+    [ObservableProperty] private bool _hasActiveAlert;
 
     public OverviewViewModel(
         ITelemetryPollerService poller,
         IAetherIpcService ipc,
-        IThemeManagerService? themeManager = null)
+        IThemeManagerService? themeManager = null,
+        ITelemetryAlertService? alertService = null)
     {
         _poller = poller;
         _ipc = ipc;
         _themeManager = themeManager ?? new ThemeManagerService();
+        _alertService = alertService ?? new TelemetryAlertService();
+        _themeManager.OnThemeChanged += OnThemeChanged;
+        ActiveThemeBadge = $"Theme: {_themeManager.ActiveTheme.DisplayName}";
 
         _poller.OnNewSample += OnNewSample;
         _poller.OnConnectionChanged += OnConnectionChanged;
         HydrateFromLatest();
         DashboardLogger.Debug(LogSource, "OverviewViewModel initialized");
+    }
+
+    private void OnThemeChanged(AetherThemeDefinition palette)
+    {
+        ActiveThemeBadge = $"Theme: {palette.DisplayName}";
     }
 
     public void HydrateFromLatest()
@@ -104,6 +117,11 @@ public partial class OverviewViewModel : ObservableObject, IDisposable
                 ? string.Join(", ", status.ActiveWidgets)
                 : "No active widgets";
         }
+
+        // FR-086: Evaluate live telemetry alerts
+        var alerts = _alertService.EvaluateSample(sample);
+        HasActiveAlert = alerts.Count > 0;
+        ActiveAlertText = alerts.Count > 0 ? string.Join(" | ", alerts.Select(a => a.Message)) : "";
     }
 
     [RelayCommand]
@@ -235,6 +253,7 @@ public partial class OverviewViewModel : ObservableObject, IDisposable
         _disposed = true;
         _poller.OnNewSample -= OnNewSample;
         _poller.OnConnectionChanged -= OnConnectionChanged;
+        _themeManager.OnThemeChanged -= OnThemeChanged;
         _pingClearTimer?.Stop();
     }
 }

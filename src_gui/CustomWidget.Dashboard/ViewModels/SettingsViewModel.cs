@@ -38,6 +38,9 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _aiFeaturesEnabled = false;
     [ObservableProperty] private bool _devModeEnabled = false;
     [ObservableProperty] private bool _aggressiveGcEnabled = false;
+    [ObservableProperty] private bool _reduceMotionEnabled = false;
+    [ObservableProperty] private bool _largeTextEnabled = false;
+    [ObservableProperty] private string _customAccentHex = "";
     [ObservableProperty] private string _engineVersion = "—";
     [ObservableProperty] private string _statusMessage = "";
 
@@ -195,6 +198,10 @@ public partial class SettingsViewModel : ObservableObject
             dict[nameof(AiFeaturesEnabled)] = AiFeaturesEnabled.ToString();
             dict[nameof(DevModeEnabled)] = DevModeEnabled.ToString();
             dict[nameof(AggressiveGcEnabled)] = AggressiveGcEnabled.ToString();
+            dict[nameof(ReduceMotionEnabled)] = ReduceMotionEnabled.ToString();
+            dict[nameof(LargeTextEnabled)] = LargeTextEnabled.ToString();
+            if (!string.IsNullOrWhiteSpace(CustomAccentHex))
+                dict[nameof(CustomAccentHex)] = CustomAccentHex;
 
             string json = JsonSerializer.Serialize(dict, new JsonSerializerOptions { WriteIndented = true });
             string dir = Path.GetDirectoryName(_settingsFilePath) ?? AppContext.BaseDirectory;
@@ -343,6 +350,72 @@ public partial class SettingsViewModel : ObservableObject
     partial void OnAutoStartEngineChanged(bool value) => SaveSettings();
     partial void OnCloudSyncEnabledChanged(bool value) => SaveSettings();
     partial void OnAiFeaturesEnabledChanged(bool value) => SaveSettings();
+
+    partial void OnReduceMotionEnabledChanged(bool value)
+    {
+        SaveSettings();
+        if (!_suppressSave)
+            _ = SyncAccessibilityModeAsync();
+    }
+
+    partial void OnLargeTextEnabledChanged(bool value)
+    {
+        _themeManager.ApplyFontScale(value ? 1.20 : 1.0);
+        SaveSettings();
+        if (!_suppressSave)
+            _ = SyncAccessibilityModeAsync();
+    }
+
+    public async Task SyncAccessibilityModeAsync()
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            SetAccessibilityMode = new
+            {
+                high_contrast = SelectedThemeId.Equals("high_contrast", StringComparison.OrdinalIgnoreCase),
+                reduce_motion = ReduceMotionEnabled,
+                reduce_transparency = false,
+                large_text = LargeTextEnabled
+            }
+        });
+        await _ipc.SendRawCommandAsync(payload);
+        DashboardLogger.Info(LogSource, $"Synced accessibility mode (reduceMotion={ReduceMotionEnabled}, largeText={LargeTextEnabled})");
+    }
+
+    /// <summary>
+    /// Applies a live custom accent color override via <see cref="IThemeManagerService"/> (FR-080).
+    /// </summary>
+    public bool ApplyCustomAccent(string hexColor)
+    {
+        if (_themeManager.ApplyAccentOverride(hexColor))
+        {
+            CustomAccentHex = _themeManager.ActiveTheme.Accent;
+            SaveSettings();
+            StatusMessage = $"✓ Accent color updated to {CustomAccentHex}.";
+            return true;
+        }
+        StatusMessage = $"✗ Invalid hex color '{hexColor}' (use #RRGGBB).";
+        return false;
+    }
+
+    public void ResetCustomAccent()
+    {
+        _themeManager.ResetAccentOverride();
+        CustomAccentHex = "";
+        SaveSettings();
+        StatusMessage = "✓ Restored default theme accent color.";
+    }
+
+    public string? ExportActiveThemeJson() => _themeManager.ExportThemeJson(SelectedThemeId);
+
+    public bool ImportCustomThemeJson(string json, out List<string> errors)
+    {
+        bool ok = _themeManager.RegisterThemeFromJson(json, out errors);
+        StatusMessage = ok
+            ? "✓ Custom theme imported and registered!"
+            : $"✗ Theme import failed: {string.Join("; ", errors)}";
+        return ok;
+    }
 
     public async Task ApplyThemeAsync(string themeId)
     {

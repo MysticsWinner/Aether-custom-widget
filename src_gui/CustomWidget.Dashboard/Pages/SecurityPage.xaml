@@ -65,6 +65,25 @@
 
             <TextBlock x:Name="StatusText" Text="Sandbox Operational" FontSize="13" Foreground="{StaticResource AetherTextSecondaryBrush}" />
 
+            <!-- ══════ Interactive Network Firewall Probe (FR-093) ══════ -->
+            <Border Style="{StaticResource AetherMetricCard}" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Interactive Network Policy Firewall Tester" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="FirewallWidgetInput" Grid.Column="0" Text="aether.plugin.system_pulse" PlaceholderText="Widget ID" AutomationProperties.Name="Firewall Widget ID" />
+                        <TextBox x:Name="FirewallDomainInput" Grid.Column="1" Text="api.open-meteo.com" PlaceholderText="Domain (e.g., api.open-meteo.com)" AutomationProperties.Name="Firewall Target Domain" />
+                        <Button x:Name="TestFirewallBtn" Grid.Column="2" Content="🔍 Test Domain" Click="TestFirewallBtn_Click" Style="{StaticResource AccentButtonStyle}" Padding="14,8,14,8" CornerRadius="6" />
+                    </Grid>
+                    <TextBlock x:Name="FirewallResultText" Text="" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                </StackPanel>
+            </Border>
+
             <!-- ══════ Capability Tokens Table ══════ -->
             <TextBlock Text="Active Capability Manifest Tokens" Style="{StaticResource AetherSectionHeader}" />
 

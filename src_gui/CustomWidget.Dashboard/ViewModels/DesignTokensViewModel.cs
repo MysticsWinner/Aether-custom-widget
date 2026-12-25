@@ -133,9 +133,23 @@ public partial class DesignTokensViewModel : ObservableObject, IDisposable
     {
         if (string.IsNullOrWhiteSpace(hex)) return;
         DashboardLogger.Debug(LogSource, $"Accent color selected: '{hex}'");
-        ActiveAccentHex = hex;
-        PopulateTokens(_themeManager.ActiveTheme);
+        if (_themeManager.ApplyAccentOverride(hex))
+        {
+            ActiveAccentHex = _themeManager.ActiveTheme.Accent;
+            SyncFromTheme(_themeManager.ActiveTheme);
+        }
+        else
+        {
+            ActiveAccentHex = hex;
+            PopulateTokens(_themeManager.ActiveTheme);
+        }
     }
+
+    /// <summary>
+    /// Computes semantic token differences between the active theme and <paramref name="otherThemeId"/> (FR-082).
+    /// </summary>
+    public System.Collections.Generic.IReadOnlyList<ThemeTokenDifference> CompareWithTheme(string otherThemeId)
+        => _themeManager.CompareThemes(_themeManager.ActiveThemeId, otherThemeId);
 
     public void Dispose()
     {

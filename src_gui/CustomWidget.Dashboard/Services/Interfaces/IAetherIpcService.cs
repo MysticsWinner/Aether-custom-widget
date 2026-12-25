@@ -90,4 +90,29 @@ public interface IAetherIpcService
 
     Task<string> CheckNetworkFirewallAsync(string widgetId, string domain, uint maxRequestsPerMin = 60, CancellationToken ct = default)
         => SendRawCommandAsync(System.Text.Json.JsonSerializer.Serialize(new { CheckNetworkFirewall = new { widget_id = widgetId, domain, max_requests_per_min = maxRequestsPerMin } }), ct);
+
+    // FR-089, FR-095, FR-096: Watchdog, Event Recorder & Observability typed helpers
+    Task<string> GetWatchdogStatusAsync(CancellationToken ct = default)
+        => SendRawCommandAsync("\"GetWatchdogStatus\"", ct);
+
+    Task<string> StartRecordingAsync(CancellationToken ct = default)
+        => SendRawCommandAsync("\"StartRecording\"", ct);
+
+    Task<string> StopRecordingAsync(CancellationToken ct = default)
+        => SendRawCommandAsync("\"StopRecording\"", ct);
+
+    Task<string> GetRecordingAsync(CancellationToken ct = default)
+        => SendRawCommandAsync("\"GetRecording\"", ct);
+
+    Task<string> ReplayRecordingAsync(ulong fromSeq = 0, CancellationToken ct = default)
+        => SendRawCommandAsync(System.Text.Json.JsonSerializer.Serialize(new { ReplayRecording = new { from_seq = fromSeq } }), ct);
+
+    Task<string> GetPrometheusMetricsAsync(CancellationToken ct = default)
+        => SendRawCommandAsync("\"GetPrometheusMetrics\"", ct);
+
+    Task<string> GetObservabilityStatusAsync(CancellationToken ct = default)
+        => SendRawCommandAsync("\"GetObservabilityStatus\"", ct);
+
+    Task<string> GetSchedulerStatusAsync(CancellationToken ct = default)
+        => SendRawCommandAsync("\"GetSchedulerStatus\"", ct);
 }

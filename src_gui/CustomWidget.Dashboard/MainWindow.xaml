@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Aether Studio">
 
-    <Grid>
+    <Grid x:Name="RootGrid" KeyDown="RootGrid_KeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -46,67 +46,67 @@
 
             <!-- ── Navigation Items ── -->
             <NavigationView.MenuItems>
-                <NavigationViewItem x:Name="NavOverview" Tag="Overview" Content="Overview" IsSelected="True">
+                <NavigationViewItem x:Name="NavOverview" Tag="Overview" Content="Overview" IsSelected="True" AutomationProperties.Name="Navigate to Overview">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Home" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavTokens" Tag="Tokens" Content="Design Tokens">
+                <NavigationViewItem x:Name="NavTokens" Tag="Tokens" Content="Design Tokens" AutomationProperties.Name="Navigate to Design Tokens">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="FontColor" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavProfiles" Tag="Profiles" Content="Desktop Profiles">
+                <NavigationViewItem x:Name="NavProfiles" Tag="Profiles" Content="Desktop Profiles" AutomationProperties.Name="Navigate to Desktop Profiles">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Account" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavAiComposer" Tag="AiComposer" Content="AI Composer">
+                <NavigationViewItem x:Name="NavAiComposer" Tag="AiComposer" Content="AI Composer" AutomationProperties.Name="Navigate to AI Composer">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Edit" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavWidgets" Tag="Widgets" Content="Widgets">
+                <NavigationViewItem x:Name="NavWidgets" Tag="Widgets" Content="Widgets" AutomationProperties.Name="Navigate to Widgets">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="AllApps" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavMarketplace" Tag="Marketplace" Content="Marketplace">
+                <NavigationViewItem x:Name="NavMarketplace" Tag="Marketplace" Content="Marketplace" AutomationProperties.Name="Navigate to Marketplace Preview">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Shop" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavSnapshots" Tag="Snapshots" Content="Snapshots &amp; Recovery">
+                <NavigationViewItem x:Name="NavSnapshots" Tag="Snapshots" Content="Snapshots &amp; Recovery" AutomationProperties.Name="Navigate to Snapshots and Recovery">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Save" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavSecurity" Tag="Security" Content="Security &amp; Sandbox">
+                <NavigationViewItem x:Name="NavSecurity" Tag="Security" Content="Security &amp; Sandbox" AutomationProperties.Name="Navigate to Security and Sandbox">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Permissions" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavServices" Tag="Services" Content="Services">
+                <NavigationViewItem x:Name="NavServices" Tag="Services" Content="Services" AutomationProperties.Name="Navigate to Services">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Admin" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavPerformance" Tag="Performance" Content="Performance">
+                <NavigationViewItem x:Name="NavPerformance" Tag="Performance" Content="Performance" AutomationProperties.Name="Navigate to Performance">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Sync" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavDiagnostics" Tag="Diagnostics" Content="Diagnostics">
+                <NavigationViewItem x:Name="NavDiagnostics" Tag="Diagnostics" Content="Diagnostics" AutomationProperties.Name="Navigate to Diagnostics">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Document" />
                     </NavigationViewItem.Icon>
@@ -114,13 +114,13 @@
 
                 <NavigationViewItemSeparator />
 
-                <NavigationViewItem x:Name="NavSettings" Tag="Settings" Content="Settings">
+                <NavigationViewItem x:Name="NavSettings" Tag="Settings" Content="Settings" AutomationProperties.Name="Navigate to Settings">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Setting" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <NavigationViewItem x:Name="NavAbout" Tag="About" Content="About">
+                <NavigationViewItem x:Name="NavAbout" Tag="About" Content="About" AutomationProperties.Name="Navigate to About">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Help" />
                     </NavigationViewItem.Icon>

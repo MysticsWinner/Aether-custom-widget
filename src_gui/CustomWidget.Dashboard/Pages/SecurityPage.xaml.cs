@@ -49,4 +49,19 @@ public sealed partial class SecurityPage : Page
         DashboardLogger.Info(LogSource, "Verify Audit Chain clicked");
         _ = _vm.VerifyAuditChainAsync();
     }
+
+    private async void TestFirewallBtn_Click(object sender, RoutedEventArgs e)
+    {
+        string widgetId = FirewallWidgetInput.Text.Trim();
+        string domain = FirewallDomainInput.Text.Trim();
+        if (string.IsNullOrWhiteSpace(widgetId) || string.IsNullOrWhiteSpace(domain))
+        {
+            FirewallResultText.Text = "✗ Widget ID and domain are required.";
+            return;
+        }
+        var (allowed, reason) = await _vm.CheckFirewallAsync(widgetId, domain);
+        FirewallResultText.Text = allowed
+            ? $"✓ ALLOWED: '{widgetId}' → '{domain}' ({reason})"
+            : $"✗ BLOCKED: '{widgetId}' → '{domain}' ({reason})";
+    }
 }

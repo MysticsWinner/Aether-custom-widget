@@ -133,6 +133,12 @@ public partial class App : Application
         services.AddSingleton<ResidueCleanupService>();
         services.AddSingleton<IResidueCleanupService>(sp => sp.GetRequiredService<ResidueCleanupService>());
 
+        services.AddSingleton<CommandPaletteService>();
+        services.AddSingleton<ICommandPaletteService>(sp => sp.GetRequiredService<CommandPaletteService>());
+
+        services.AddSingleton<TelemetryAlertService>();
+        services.AddSingleton<ITelemetryAlertService>(sp => sp.GetRequiredService<TelemetryAlertService>());
+
         // ── ViewModels (transient — new instance per page navigation) ──
         services.AddTransient<OverviewViewModel>();
         services.AddTransient<WidgetsViewModel>();

@@ -18,9 +18,43 @@ use widget_sdk::SdkBenchmark;
 use tokio::time::{interval, Duration};
 use tracing::info;
 
-/// Dual tracing writer forwarding structured engine logs to both stdout and `logs/engine.log` (FR-071).
+/// Maximum size of `logs/engine.log` before rolling rotation (5 MiB, FR-099).
+const MAX_ENGINE_LOG_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_ENGINE_LOG_BACKUPS: usize = 3;
+
+/// Rotates `log_path` if its byte length meets or exceeds `max_bytes` (FR-099).
+fn rotate_engine_log_if_needed(log_path: &std::path::Path, max_bytes: u64, max_backups: usize) -> bool {
+    let Ok(meta) = std::fs::metadata(log_path) else {
+        return false;
+    };
+    if meta.len() < max_bytes {
+        return false;
+    }
+
+    let parent = log_path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let stem = log_path.file_stem().and_then(|s| s.to_str()).unwrap_or("engine");
+    let ext = log_path.extension().and_then(|e| e.to_str()).unwrap_or("log");
+    let backups = max_backups.max(1);
+
+    let oldest = parent.join(format!("{stem}.{backups}.{ext}"));
+    let _ = std::fs::remove_file(&oldest);
+
+    for i in (1..backups).rev() {
+        let src = parent.join(format!("{stem}.{i}.{ext}"));
+        let dst = parent.join(format!("{stem}.{}.{ext}", i + 1));
+        if src.exists() {
+            let _ = std::fs::rename(&src, &dst);
+        }
+    }
+
+    let first = parent.join(format!("{stem}.1.{ext}"));
+    std::fs::rename(log_path, &first).is_ok()
+}
+
+/// Dual tracing writer forwarding structured engine logs to both stdout and size-capped `logs/engine.log` (FR-071, FR-099).
 #[derive(Clone)]
 struct DualEngineLogWriter {
+    log_path: std::path::PathBuf,
     file: Option<Arc<Mutex<std::fs::File>>>,
 }
 
@@ -29,21 +63,21 @@ impl DualEngineLogWriter {
         let log_dir = std::env::current_dir()
             .unwrap_or_else(|_| std::env::temp_dir())
             .join("logs");
-        let file = std::fs::create_dir_all(&log_dir)
+        let log_path = log_dir.join("engine.log");
+        let _ = std::fs::create_dir_all(&log_dir);
+        let _ = rotate_engine_log_if_needed(&log_path, MAX_ENGINE_LOG_BYTES, MAX_ENGINE_LOG_BACKUPS);
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
             .ok()
-            .and_then(|_| {
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(log_dir.join("engine.log"))
-                    .ok()
-            })
             .map(|f| Arc::new(Mutex::new(f)));
-        Self { file }
+        Self { log_path, file }
     }
 }
 
 struct DualEngineLogGuard {
+    log_path: std::path::PathBuf,
     file: Option<Arc<Mutex<std::fs::File>>>,
 }
 
@@ -52,6 +86,16 @@ impl Write for DualEngineLogGuard {
         let _ = std::io::stdout().write_all(buf);
         if let Some(ref f) = self.file {
             if let Ok(mut guard) = f.lock() {
+                if let Ok(meta) = guard.metadata() {
+                    if meta.len() >= MAX_ENGINE_LOG_BYTES {
+                        let _ = guard.flush();
+                        if rotate_engine_log_if_needed(&self.log_path, MAX_ENGINE_LOG_BYTES, MAX_ENGINE_LOG_BACKUPS) {
+                            if let Ok(new_file) = std::fs::OpenOptions::new().create(true).append(true).open(&self.log_path) {
+                                *guard = new_file;
+                            }
+                        }
+                    }
+                }
                 let _ = guard.write_all(buf);
             }
         }
@@ -74,6 +118,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for DualEngineLogWriter {
 
     fn make_writer(&'a self) -> Self::Writer {
         DualEngineLogGuard {
+            log_path: self.log_path.clone(),
             file: self.file.clone(),
         }
     }
@@ -285,4 +330,25 @@ async fn main() -> Result<()> {
     info!("Core Engine daemon exit complete.");
 
     Ok(())
+}
+
+#[cfg(test)]
+mod main_log_rotation_tests {
+    use super::*;
+
+    #[test]
+    fn test_fr099_rotate_engine_log_rotates_cleanly_at_threshold() {
+        let dir = std::env::temp_dir().join("aether_engine_log_rot_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log_path = dir.join("engine.log");
+        std::fs::write(&log_path, vec![b'X'; 2048]).unwrap();
+
+        let rotated = rotate_engine_log_if_needed(&log_path, 1024, 3);
+        assert!(rotated, "Log exceeding threshold must rotate");
+        assert!(dir.join("engine.1.log").exists());
+        assert!(!log_path.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

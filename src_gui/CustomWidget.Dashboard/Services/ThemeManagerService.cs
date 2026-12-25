@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using CustomWidget.Dashboard.Models;
@@ -14,10 +15,8 @@ namespace CustomWidget.Dashboard.Services;
 
 /// <summary>
 /// Dynamic, extensible theme engine for Aether Studio.
-/// Updates WinUI 3 <see cref="FrameworkElement.RequestedTheme"/> AND mutates shared
-/// <see cref="SolidColorBrush"/> resource colors in place so every page (including cached pages)
-/// updates instantaneously and remains crisp and readable across Dark, Light, System, Nord,
-/// High Contrast, and any custom themes registered at runtime.
+/// Ships 9 WCAG-verified built-in palettes, auto-loads user <c>*.theme.json</c> files,
+/// supports live accent overrides, font-scale accessibility multipliers, and token diffing (FR-028..FR-037, FR-078..FR-083).
 /// </summary>
 public sealed class ThemeManagerService : IThemeManagerService
 {
@@ -29,16 +28,17 @@ public sealed class ThemeManagerService : IThemeManagerService
 
     private string _activeThemeId = "dark";
     private AetherThemeDefinition _activeEffectiveTheme;
+    private string? _activeAccentOverride;
+    private double _fontScale = 1.0;
 
-    public string ActiveThemeId
-    {
-        get { lock (_lock) return _activeThemeId; }
-    }
+    public static string DefaultCustomThemesDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Aether", "themes");
 
-    public AetherThemeDefinition ActiveTheme
-    {
-        get { lock (_lock) return _activeEffectiveTheme; }
-    }
+    public string ActiveThemeId { get { lock (_lock) return _activeThemeId; } }
+    public AetherThemeDefinition ActiveTheme { get { lock (_lock) return _activeEffectiveTheme; } }
+    public string? ActiveAccentOverride { get { lock (_lock) return _activeAccentOverride; } }
+    public double FontScale { get { lock (_lock) return _fontScale; } }
 
     public IReadOnlyList<AetherThemeDefinition> AvailableThemes
     {
@@ -67,7 +67,10 @@ public sealed class ThemeManagerService : IThemeManagerService
             DashboardLogger.Debug(LogSource, $"UISettings unavailable in headless environment: {ex.Message}");
         }
 
-        DashboardLogger.Info(LogSource, $"ThemeManagerService initialized with {_orderedIds.Count} built-in themes: {string.Join(", ", _orderedIds)}");
+        // Auto-load any user custom *.theme.json files cleanly (FR-079)
+        LoadCustomThemesFromDirectory();
+
+        DashboardLogger.Info(LogSource, $"ThemeManagerService initialized with {_orderedIds.Count} themes: {string.Join(", ", _orderedIds)}");
     }
 
     private void RegisterBuiltInThemes()
@@ -106,7 +109,7 @@ public sealed class ThemeManagerService : IThemeManagerService
             TextDim = "#8896AB",
         });
 
-        // 2. Aether Daylight Light (High-contrast crisp light surfaces & ink)
+        // 2. Aether Daylight Light
         RegisterBuiltIn(new AetherThemeDefinition
         {
             Id = "light",
@@ -140,7 +143,7 @@ public sealed class ThemeManagerService : IThemeManagerService
             TextDim = "#52627A",
         });
 
-        // 3. System (Dynamically follows Windows 11 Light/Dark setting)
+        // 3. System (Follows Windows 11 Light/Dark)
         RegisterBuiltIn(new AetherThemeDefinition
         {
             Id = "system",
@@ -174,7 +177,7 @@ public sealed class ThemeManagerService : IThemeManagerService
             TextDim = "#8896AB",
         });
 
-        // 4. Nord Polar Night (Extensible community palette)
+        // 4. Nord Polar Night
         RegisterBuiltIn(new AetherThemeDefinition
         {
             Id = "nord",
@@ -241,6 +244,142 @@ public sealed class ThemeManagerService : IThemeManagerService
             TextSecondary = "#E5E7EB",
             TextDim = "#CBD5E1",
         });
+
+        // 6. Solarized Light (FR-078: Warm low-glare daylight theme)
+        RegisterBuiltIn(new AetherThemeDefinition
+        {
+            Id = "solarized_light",
+            DisplayName = "Solarized Light",
+            Description = "Warm parchment low-glare daylight developer palette",
+            BaseTheme = "Light",
+            Accent = "#268BD2",
+            AccentMuted = "#1F268BD2",
+            Surface = "#EEE8D5",
+            Card = "#FDF6E3",
+            CardHover = "#F5EED8",
+            CardBorder = "#D3CBB7",
+            ConsoleBackground = "#F6F0DC",
+            ConsoleForeground = "#073642",
+            ProgressTrack = "#DDD6C1",
+            Success = "#2AA198",
+            Warning = "#B58900",
+            Error = "#DC322F",
+            BadgeAccentBg = "#DCEEFB",
+            BadgeSuccessBg = "#D5F2EF",
+            BadgeWarningBg = "#F8ECC2",
+            BadgeErrorBg = "#FADBD8",
+            Cpu = "#268BD2",
+            Gpu = "#6C71C4",
+            Ram = "#2AA198",
+            Net = "#B58900",
+            NetSent = "#CB4B16",
+            RatingStar = "#B58900",
+            TextPrimary = "#073642",
+            TextSecondary = "#3B525A",
+            TextDim = "#586E75",
+        });
+
+        // 7. Solarized Dark (FR-078)
+        RegisterBuiltIn(new AetherThemeDefinition
+        {
+            Id = "solarized_dark",
+            DisplayName = "Solarized Dark",
+            Description = "Deep teal Solarized Dark precision palette",
+            BaseTheme = "Dark",
+            Accent = "#2AA198",
+            AccentMuted = "#242AA198",
+            Surface = "#002B36",
+            Card = "#073642",
+            CardHover = "#0C4352",
+            CardBorder = "#285866",
+            ConsoleBackground = "#00212B",
+            ConsoleForeground = "#EEE8D5",
+            ProgressTrack = "#1B4B58",
+            Success = "#859900",
+            Warning = "#B58900",
+            Error = "#DC322F",
+            BadgeAccentBg = "#262AA198",
+            BadgeSuccessBg = "#26859900",
+            BadgeWarningBg = "#26B58900",
+            BadgeErrorBg = "#26DC322F",
+            Cpu = "#268BD2",
+            Gpu = "#D33682",
+            Ram = "#2AA198",
+            Net = "#B58900",
+            NetSent = "#CB4B16",
+            RatingStar = "#E0B938",
+            TextPrimary = "#FDF6E3",
+            TextSecondary = "#C7C2B2",
+            TextDim = "#93A1A1",
+        });
+
+        // 8. Catppuccin Mocha (FR-078)
+        RegisterBuiltIn(new AetherThemeDefinition
+        {
+            Id = "catppuccin_mocha",
+            DisplayName = "Catppuccin Mocha",
+            Description = "Soothing warm pastel dark palette",
+            BaseTheme = "Dark",
+            Accent = "#89B4FA",
+            AccentMuted = "#2489B4FA",
+            Surface = "#181825",
+            Card = "#1E1E2E",
+            CardHover = "#313244",
+            CardBorder = "#45475A",
+            ConsoleBackground = "#11111B",
+            ConsoleForeground = "#CDD6F4",
+            ProgressTrack = "#313244",
+            Success = "#A6E3A1",
+            Warning = "#F9E2AF",
+            Error = "#F38BA8",
+            BadgeAccentBg = "#2989B4FA",
+            BadgeSuccessBg = "#29A6E3A1",
+            BadgeWarningBg = "#29F9E2AF",
+            BadgeErrorBg = "#29F38BA8",
+            Cpu = "#89DCEB",
+            Gpu = "#CBA6F7",
+            Ram = "#A6E3A1",
+            Net = "#F9E2AF",
+            NetSent = "#FAB387",
+            RatingStar = "#F9E2AF",
+            TextPrimary = "#CDD6F4",
+            TextSecondary = "#BAC2DE",
+            TextDim = "#9399B2",
+        });
+
+        // 9. Emerald Forest (FR-078)
+        RegisterBuiltIn(new AetherThemeDefinition
+        {
+            Id = "emerald_forest",
+            DisplayName = "Emerald Forest",
+            Description = "Deep pine-slate dark studio palette with emerald accents",
+            BaseTheme = "Dark",
+            Accent = "#34D399",
+            AccentMuted = "#2434D399",
+            Surface = "#0D1A17",
+            Card = "#132622",
+            CardHover = "#1B3530",
+            CardBorder = "#2A4D45",
+            ConsoleBackground = "#091210",
+            ConsoleForeground = "#ECFDF5",
+            ProgressTrack = "#214039",
+            Success = "#4ADE80",
+            Warning = "#FBBF24",
+            Error = "#F87171",
+            BadgeAccentBg = "#2934D399",
+            BadgeSuccessBg = "#294ADE80",
+            BadgeWarningBg = "#29FBBF24",
+            BadgeErrorBg = "#29F87171",
+            Cpu = "#2DD4BF",
+            Gpu = "#C084FC",
+            Ram = "#4ADE80",
+            Net = "#FBBF24",
+            NetSent = "#FB923C",
+            RatingStar = "#FCD34D",
+            TextPrimary = "#ECFDF5",
+            TextSecondary = "#A7F3D0",
+            TextDim = "#79B5A0",
+        });
     }
 
     private void RegisterBuiltIn(AetherThemeDefinition theme)
@@ -304,6 +443,75 @@ public sealed class ThemeManagerService : IThemeManagerService
         }
     }
 
+    /// <summary>
+    /// Scans <paramref name="directory"/> (default <c>%LOCALAPPDATA%\Aether\themes</c>) for
+    /// <c>*.theme.json</c> files and registers all valid custom themes (FR-079).
+    /// </summary>
+    public int LoadCustomThemesFromDirectory(string? directory = null)
+    {
+        string targetDir = string.IsNullOrWhiteSpace(directory) ? DefaultCustomThemesDirectory : directory;
+        if (!Directory.Exists(targetDir)) return 0;
+
+        int loaded = 0;
+        try
+        {
+            foreach (var file in Directory.GetFiles(targetDir, "*.theme.json", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    string json = File.ReadAllText(file);
+                    if (RegisterThemeFromJson(json, out var errs))
+                    {
+                        loaded++;
+                    }
+                    else
+                    {
+                        DashboardLogger.Warn(LogSource, $"Skipped invalid custom theme file '{Path.GetFileName(file)}': {string.Join("; ", errs)}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    DashboardLogger.Warn(LogSource, $"Failed reading custom theme file '{Path.GetFileName(file)}': {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            DashboardLogger.Warn(LogSource, $"Failed enumerating custom themes directory '{targetDir}': {ex.Message}");
+        }
+
+        if (loaded > 0)
+            DashboardLogger.Info(LogSource, $"Auto-loaded {loaded} custom theme(s) from '{targetDir}'");
+        return loaded;
+    }
+
+    /// <summary>
+    /// Validates and atomically persists a custom theme to <c>&lt;id&gt;.theme.json</c> (FR-079).
+    /// </summary>
+    public string? SaveCustomThemeToDisk(AetherThemeDefinition theme, string? directory = null)
+    {
+        if (!RegisterTheme(theme, out _)) return null;
+
+        string targetDir = string.IsNullOrWhiteSpace(directory) ? DefaultCustomThemesDirectory : directory;
+        try
+        {
+            Directory.CreateDirectory(targetDir);
+            string safeId = string.Concat(theme.Id.Trim().ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_'));
+            string destPath = Path.Combine(targetDir, $"{safeId}.theme.json");
+            string tmpPath = destPath + ".tmp";
+            string json = JsonSerializer.Serialize(theme with { Id = safeId }, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(tmpPath, json);
+            File.Move(tmpPath, destPath, overwrite: true);
+            DashboardLogger.Info(LogSource, $"Saved custom theme '{safeId}' to '{destPath}'");
+            return destPath;
+        }
+        catch (Exception ex)
+        {
+            DashboardLogger.Error(LogSource, $"Failed saving custom theme '{theme.Id}'", ex);
+            return null;
+        }
+    }
+
     public string? ExportThemeJson(string themeId)
     {
         var theme = GetTheme(themeId);
@@ -320,20 +528,128 @@ public sealed class ThemeManagerService : IThemeManagerService
         }
     }
 
-    /// <summary>
-    /// Resolves effective palette — when <paramref name="themeId"/> is "system", inspects Windows
-    /// system background luminance to select Light or Dark palette automatically.
-    /// </summary>
     public AetherThemeDefinition ResolveEffectivePalette(string themeId)
     {
         string key = string.IsNullOrWhiteSpace(themeId) ? "dark" : themeId.Trim().ToLowerInvariant();
+        AetherThemeDefinition basePalette;
         if (key == "system")
         {
             bool systemIsLight = DetectWindowsSystemLightMode();
-            return GetTheme(systemIsLight ? "light" : "dark") ?? _registry["dark"];
+            basePalette = GetTheme(systemIsLight ? "light" : "dark") ?? _registry["dark"];
+        }
+        else
+        {
+            basePalette = GetTheme(key) ?? _registry["dark"];
         }
 
-        return GetTheme(key) ?? _registry["dark"];
+        string? accentOverride;
+        lock (_lock) accentOverride = _activeAccentOverride;
+        if (!string.IsNullOrWhiteSpace(accentOverride) && AetherThemeDefinition.TryParseHexColor(accentOverride, out var c))
+        {
+            string rgbHex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+            string mutedHex = $"#24{c.R:X2}{c.G:X2}{c.B:X2}";
+            string badgeHex = $"#29{c.R:X2}{c.G:X2}{c.B:X2}";
+            return basePalette with
+            {
+                Accent = rgbHex,
+                AccentMuted = mutedHex,
+                BadgeAccentBg = badgeHex,
+            };
+        }
+
+        return basePalette;
+    }
+
+    /// <summary>
+    /// Applies a live custom accent color override (<c>#RRGGBB</c>) on top of the active theme (FR-080).
+    /// </summary>
+    public bool ApplyAccentOverride(string hexColor)
+    {
+        if (!AetherThemeDefinition.TryParseHexColor(hexColor, out var c))
+        {
+            DashboardLogger.Warn(LogSource, $"Rejected invalid accent override '{hexColor}'");
+            return false;
+        }
+
+        string normalized = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        AetherThemeDefinition effective;
+        lock (_lock)
+        {
+            _activeAccentOverride = normalized;
+            effective = ResolveEffectivePalette(_activeThemeId);
+            _activeEffectiveTheme = effective;
+        }
+
+        ApplyBrushesToApplicationResources(effective);
+        DashboardLogger.Info(LogSource, $"Applied live accent override '{normalized}' on theme '{_activeThemeId}'");
+        OnThemeChanged?.Invoke(effective);
+        return true;
+    }
+
+    public void ResetAccentOverride()
+    {
+        AetherThemeDefinition effective;
+        lock (_lock)
+        {
+            _activeAccentOverride = null;
+            effective = ResolveEffectivePalette(_activeThemeId);
+            _activeEffectiveTheme = effective;
+        }
+
+        ApplyBrushesToApplicationResources(effective);
+        DashboardLogger.Info(LogSource, $"Reset accent override — restored '{_activeThemeId}' default accent");
+        OnThemeChanged?.Invoke(effective);
+    }
+
+    /// <summary>
+    /// Compares all 25 semantic brush tokens between two registered themes (FR-082).
+    /// </summary>
+    public IReadOnlyList<ThemeTokenDifference> CompareThemes(string themeIdA, string themeIdB)
+    {
+        var paletteA = ResolveEffectivePalette(themeIdA).ToBrushResourceMap();
+        var paletteB = ResolveEffectivePalette(themeIdB).ToBrushResourceMap();
+
+        var diffs = new List<ThemeTokenDifference>();
+        foreach (var key in paletteA.Keys.OrderBy(k => k, StringComparer.Ordinal))
+        {
+            string valA = paletteA[key];
+            string valB = paletteB.TryGetValue(key, out var b) ? b : "";
+            if (!string.Equals(valA, valB, StringComparison.OrdinalIgnoreCase))
+            {
+                diffs.Add(new ThemeTokenDifference(key, valA, valB));
+            }
+        }
+        return diffs;
+    }
+
+    /// <summary>
+    /// Applies an accessibility font-scale multiplier clamped to <c>[0.85, 1.50]</c> (FR-083).
+    /// </summary>
+    public double ApplyFontScale(double scale)
+    {
+        double clamped = Math.Round(Math.Clamp(scale, 0.85, 1.50), 2);
+        lock (_lock) _fontScale = clamped;
+
+        try
+        {
+            var app = Application.Current;
+            if (app?.Resources is not null)
+            {
+                app.Resources["AetherFontSizeCaption"] = Math.Round(12.0 * clamped, 1);
+                app.Resources["AetherFontSizeBody"] = Math.Round(14.0 * clamped, 1);
+                app.Resources["AetherFontSizeSubtitle"] = Math.Round(18.0 * clamped, 1);
+                app.Resources["AetherFontSizeTitle"] = Math.Round(24.0 * clamped, 1);
+                app.Resources["AetherFontSizeDisplay"] = Math.Round(36.0 * clamped, 1);
+                app.Resources["AetherFontSizeHero"] = Math.Round(48.0 * clamped, 1);
+            }
+        }
+        catch (Exception ex)
+        {
+            DashboardLogger.Debug(LogSource, $"Skipped XAML font-scale resource update (headless): {ex.Message}");
+        }
+
+        DashboardLogger.Info(LogSource, $"Accessibility font scale set to {clamped:F2}x");
+        return clamped;
     }
 
     private bool DetectWindowsSystemLightMode()
@@ -343,7 +659,6 @@ public sealed class ThemeManagerService : IThemeManagerService
             if (_uiSettings is not null)
             {
                 var bg = _uiSettings.GetColorValue(UIColorType.Background);
-                // Perceived brightness > 128 indicates Light mode
                 int brightness = (bg.R * 299 + bg.G * 587 + bg.B * 114) / 1000;
                 return brightness > 128;
             }
@@ -376,7 +691,6 @@ public sealed class ThemeManagerService : IThemeManagerService
             _activeEffectiveTheme = effective;
         }
 
-        // 1. Update WinUI 3 native control polarity on root element
         if (rootElement is not null)
         {
             try
@@ -391,7 +705,6 @@ public sealed class ThemeManagerService : IThemeManagerService
             }
         }
 
-        // 2. Mutate shared SolidColorBrush colors in Application.Current.Resources in place
         ApplyBrushesToApplicationResources(effective);
 
         DashboardLogger.Info(LogSource, $"Applied theme '{registered.Id}' (effective='{effective.Id}', base={effective.BaseTheme})");
@@ -452,7 +765,6 @@ public sealed class ThemeManagerService : IThemeManagerService
         }
         catch (Exception ex)
         {
-            // Headless unit test runs have no Application.Current dispatcher
             DashboardLogger.Debug(LogSource, $"Skipped XAML Application.Resources mutation (headless/non-UI context): {ex.Message}");
         }
     }

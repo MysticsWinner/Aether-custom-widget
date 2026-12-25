@@ -14,9 +14,12 @@ using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
+using Windows.System;
 using Windows.UI;
+using Windows.UI.Core;
 
 namespace CustomWidget.Dashboard;
 
@@ -30,7 +33,9 @@ public sealed partial class MainWindow : Window
     private const string LogSource = "MainWindow";
     private readonly ITelemetryPollerService _poller;
     private readonly IThemeManagerService _themeManager;
+    private readonly ICommandPaletteService _commandPalette;
     private readonly DispatcherTimer _statusTimer;
+    private bool _paletteOpen;
 
     public MainWindow()
     {
@@ -50,7 +55,9 @@ public sealed partial class MainWindow : Window
 
             _poller = App.Services.GetRequiredService<ITelemetryPollerService>();
             _themeManager = App.Services.GetRequiredService<IThemeManagerService>();
+            _commandPalette = App.Services.GetRequiredService<ICommandPaletteService>();
             _themeManager.OnThemeChanged += OnThemeChanged;
+            RegisterDefaultPaletteCommands();
 
             // Restore persisted theme immediately before first paint
             RestorePersistedTheme();
@@ -303,6 +310,143 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             DashboardLogger.Error(LogSource, "Error during NavView loaded", ex);
+        }
+    }
+
+    public void NavigateByTag(string tag) => NavigateToPage(tag);
+
+    private void RegisterDefaultPaletteCommands()
+    {
+        void AddNav(string id, string title, string tag, string hint)
+            => _commandPalette.RegisterCommand(new PaletteCommandItem(id, title, "Navigation", hint, () => { NavigateToPage(tag); return System.Threading.Tasks.Task.CompletedTask; }));
+
+        AddNav("nav.overview", "Go to Overview", "Overview", "Ctrl+1");
+        AddNav("nav.widgets", "Go to Widgets Manager", "Widgets", "Ctrl+2");
+        AddNav("nav.services", "Go to Services & Engine Control", "Services", "Ctrl+3");
+        AddNav("nav.performance", "Go to Performance Charts", "Performance", "Ctrl+4");
+        AddNav("nav.diagnostics", "Go to Diagnostics Hub", "Diagnostics", "Ctrl+5");
+        AddNav("nav.settings", "Go to Settings & Themes", "Settings", "Ctrl+6");
+        AddNav("nav.profiles", "Go to Desktop Profiles", "Profiles", "Ctrl+7");
+        AddNav("nav.snapshots", "Go to Snapshots & Recovery", "Snapshots", "Ctrl+8");
+        AddNav("nav.security", "Go to Security & Sandbox", "Security", "Ctrl+9");
+        AddNav("nav.tokens", "Go to Design Tokens", "Tokens", "");
+        AddNav("nav.ai", "Go to AI Composer", "AiComposer", "");
+        AddNav("nav.marketplace", "Go to Marketplace Preview", "Marketplace", "");
+        AddNav("nav.about", "Go to About Aether", "About", "");
+
+        _commandPalette.RegisterCommand(new PaletteCommandItem("theme.cycle", "Cycle Next Theme", "Appearance", "Ctrl+Shift+T", () =>
+        {
+            string nextId = _themeManager.CycleNextTheme(Content as FrameworkElement);
+            ApplyThemeById(nextId);
+            return System.Threading.Tasks.Task.CompletedTask;
+        }));
+        _commandPalette.RegisterCommand(new PaletteCommandItem("theme.light", "Switch Theme: Light", "Appearance", "", () => { ApplyThemeById("light"); return System.Threading.Tasks.Task.CompletedTask; }));
+        _commandPalette.RegisterCommand(new PaletteCommandItem("theme.dark", "Switch Theme: Dark", "Appearance", "", () => { ApplyThemeById("dark"); return System.Threading.Tasks.Task.CompletedTask; }));
+        _commandPalette.RegisterCommand(new PaletteCommandItem("theme.nord", "Switch Theme: Nord", "Appearance", "", () => { ApplyThemeById("nord"); return System.Threading.Tasks.Task.CompletedTask; }));
+        _commandPalette.RegisterCommand(new PaletteCommandItem("theme.high_contrast", "Switch Theme: High Contrast", "Appearance", "", () => { ApplyThemeById("high_contrast"); return System.Threading.Tasks.Task.CompletedTask; }));
+        _commandPalette.RegisterCommand(new PaletteCommandItem("engine.ping", "Ping Core Engine via IPC", "Engine", "", async () =>
+        {
+            await App.Services.GetRequiredService<IAetherIpcService>().PingAsync();
+        }));
+        _commandPalette.RegisterCommand(new PaletteCommandItem("diag.gc", "Run Garbage Collection & Trim RAM", "Diagnostics", "", () =>
+        {
+            App.Services.GetRequiredService<IMemoryManagerService>().OptimizeMemory(aggressive: true, compactLoh: true);
+            return System.Threading.Tasks.Task.CompletedTask;
+        }));
+        _commandPalette.RegisterCommand(new PaletteCommandItem("diag.residue", "Clean Temporary Residue Artifacts", "Diagnostics", "", () =>
+        {
+            App.Services.GetRequiredService<IResidueCleanupService>().CleanStaleArtifacts();
+            return System.Threading.Tasks.Task.CompletedTask;
+        }));
+    }
+
+    private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
+        var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
+
+        if (!ctrl) return;
+
+        if (e.Key == VirtualKey.K)
+        {
+            e.Handled = true;
+            _ = ShowCommandPaletteAsync();
+        }
+        else if (shift && e.Key == VirtualKey.T)
+        {
+            e.Handled = true;
+            string nextId = _themeManager.CycleNextTheme(Content as FrameworkElement);
+            ApplyThemeById(nextId);
+        }
+        else if (!shift && e.Key >= VirtualKey.Number1 && e.Key <= VirtualKey.Number9)
+        {
+            string? tag = e.Key switch
+            {
+                VirtualKey.Number1 => "Overview",
+                VirtualKey.Number2 => "Widgets",
+                VirtualKey.Number3 => "Services",
+                VirtualKey.Number4 => "Performance",
+                VirtualKey.Number5 => "Diagnostics",
+                VirtualKey.Number6 => "Settings",
+                VirtualKey.Number7 => "Profiles",
+                VirtualKey.Number8 => "Snapshots",
+                VirtualKey.Number9 => "Security",
+                _ => null,
+            };
+            if (tag is not null)
+            {
+                e.Handled = true;
+                NavigateToPage(tag);
+            }
+        }
+    }
+
+    public async System.Threading.Tasks.Task ShowCommandPaletteAsync()
+    {
+        if (_paletteOpen || Content?.XamlRoot is null) return;
+        _paletteOpen = true;
+        try
+        {
+            var searchBox = new TextBox { PlaceholderText = "Type a command (e.g., Services, Light, GC, Residue)..." };
+            var list = new ListView
+            {
+                MaxHeight = 320,
+                SelectionMode = ListViewSelectionMode.Single,
+                ItemsSource = _commandPalette.Search(""),
+                DisplayMemberPath = nameof(PaletteCommandItem.Title),
+            };
+            searchBox.TextChanged += (_, _) => list.ItemsSource = _commandPalette.Search(searchBox.Text);
+
+            var panel = new StackPanel { Spacing = 10, MinWidth = 460 };
+            panel.Children.Add(searchBox);
+            panel.Children.Add(list);
+
+            var dialog = new ContentDialog
+            {
+                Title = "Aether Command Palette (Ctrl+K)",
+                Content = panel,
+                PrimaryButtonText = "Run",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = Content.XamlRoot,
+            };
+
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            {
+                var selected = list.SelectedItem as PaletteCommandItem ?? _commandPalette.Search(searchBox.Text).FirstOrDefault();
+                if (selected is not null)
+                {
+                    await _commandPalette.ExecuteByIdAsync(selected.Id);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            DashboardLogger.Warn(LogSource, $"Command palette error: {ex.Message}");
+        }
+        finally
+        {
+            _paletteOpen = false;
         }
     }
 

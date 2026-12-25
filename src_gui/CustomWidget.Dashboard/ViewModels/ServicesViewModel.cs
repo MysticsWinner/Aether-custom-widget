@@ -37,6 +37,9 @@ public partial class ServicesViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _engineVersionText = "—";
     [ObservableProperty] private string _engineUptimeText = "—";
     [ObservableProperty] private string _ipcStatsText = "—";
+    [ObservableProperty] private string _launchModeText = "Normal";
+    [ObservableProperty] private string _watchdogStatusText = "Standby";
+    [ObservableProperty] private int _quarantinedCount;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _busyText = "";
     [ObservableProperty] private string _pingResult = "";
@@ -158,7 +161,75 @@ public partial class ServicesViewModel : ObservableObject, IDisposable
         }
 
         await RefreshDiagnosticsAsync();
+        await RefreshRecoveryAndWatchdogAsync();
         await RefreshSubsystemsAsync(_ipc.IsConnected || _remoteEnginePid.HasValue || _processManager.IsEngineRunning);
+    }
+
+    /// <summary>
+    /// Queries engine LaunchMode (Normal vs SafeMode), Watchdog status, and Quarantine list (FR-089).
+    /// </summary>
+    public async Task RefreshRecoveryAndWatchdogAsync()
+    {
+        try
+        {
+            string modeJson = await _ipc.GetLaunchModeAsync();
+            string mode = "Normal";
+            if (!string.IsNullOrWhiteSpace(modeJson) && !modeJson.Contains("\"status\":\"error\"") && !modeJson.Contains("\"status\": \"error\""))
+            {
+                using var doc = JsonDocument.Parse(modeJson);
+                if (doc.RootElement.TryGetProperty("launch_mode", out var lm))
+                {
+                    if (lm.ValueKind == JsonValueKind.String)
+                    {
+                        mode = lm.GetString() ?? "Normal";
+                    }
+                    else if (lm.ValueKind == JsonValueKind.Object && lm.TryGetProperty("SafeMode", out var sm))
+                    {
+                        string reason = sm.TryGetProperty("reason", out var r) ? (r.GetString() ?? "Crash protection") : "Crash protection";
+                        mode = $"Safe Mode ({reason})";
+                    }
+                    else
+                    {
+                        mode = lm.ToString().Trim('"');
+                    }
+                }
+            }
+
+            string quarJson = await _ipc.GetQuarantineListAsync();
+            int quarCount = 0;
+            if (!string.IsNullOrWhiteSpace(quarJson) && !quarJson.Contains("\"status\":\"error\"") && !quarJson.Contains("\"status\": \"error\""))
+            {
+                using var doc = JsonDocument.Parse(quarJson);
+                if (doc.RootElement.TryGetProperty("quarantined", out var qArr) && qArr.ValueKind == JsonValueKind.Array)
+                    quarCount = qArr.GetArrayLength();
+            }
+
+            string wdJson = await _ipc.GetWatchdogStatusAsync();
+            string wdStatus = !string.IsNullOrWhiteSpace(wdJson) && wdJson.Contains("\"status\":\"ok\"") ? "Active" : "Standby";
+
+            RunOnUiThread(() =>
+            {
+                LaunchModeText = mode;
+                QuarantinedCount = quarCount;
+                WatchdogStatusText = wdStatus;
+            });
+        }
+        catch (Exception ex)
+        {
+            DashboardLogger.Debug(LogSource, $"Recovery/Watchdog query skipped: {ex.Message}");
+        }
+    }
+
+    public async Task<bool> ExitSafeModeAsync()
+    {
+        string resp = await _ipc.ExitSafeModeAsync();
+        bool ok = resp.Contains("\"status\":\"ok\"") || resp.Contains("\"status\": \"ok\"");
+        if (ok)
+        {
+            RunOnUiThread(() => LaunchModeText = "Normal");
+            DashboardLogger.Info(LogSource, "Exited Safe Mode cleanly");
+        }
+        return ok;
     }
 
     /// <summary>

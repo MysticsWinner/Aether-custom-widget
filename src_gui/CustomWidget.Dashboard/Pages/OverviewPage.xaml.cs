@@ -78,6 +78,9 @@ public sealed partial class OverviewPage : Page
         // Update status
         StatusText.Text = _vm.StatusText;
         VersionText.Text = _vm.EngineVersion;
+        ThemeBadgeText.Text = _vm.ActiveThemeBadge;
+        AlertInfoBar.IsOpen = _vm.HasActiveAlert;
+        AlertInfoBar.Message = _vm.ActiveAlertText;
         WidgetCountText.Text = _vm.ActiveWidgetCount.ToString();
         WidgetListText.Text = _vm.ActiveWidgetsText;
         SubsystemText.Text = ServicesViewModel.TotalKnownSubsystems.ToString();
@@ -125,6 +128,14 @@ public sealed partial class OverviewPage : Page
     {
         DashboardLogger.Info(LogSource, "Ping Engine clicked");
         _ = _vm.PingEngineCommand.ExecuteAsync(null);
+    }
+
+    private void PaletteBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Current.MainWindow is MainWindow mw)
+        {
+            _ = mw.ShowCommandPaletteAsync();
+        }
     }
 
     private static string FormatBytes(ulong bytes) => bytes switch

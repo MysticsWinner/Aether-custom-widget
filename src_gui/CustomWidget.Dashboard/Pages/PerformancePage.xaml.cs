@@ -78,5 +78,38 @@ public sealed partial class PerformancePage : Page
 
         NetRecvText.Text = $"↓ {_vm.NetRecvCurrent}";
         NetSentText.Text = $"↑ {_vm.NetSentCurrent}";
+        CaptureStatusText.Text = _vm.CaptureStatusText;
+        PauseBtn.Content = _vm.IsCapturePaused ? "▶ Resume" : "⏸ Pause";
+    }
+
+    private void PauseBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.TogglePauseCapture();
+        RefreshStats(null, EventArgs.Empty);
+    }
+
+    private void ClearBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.ClearHistory();
+        RefreshStats(null, EventArgs.Empty);
+    }
+
+    private void ExportCsvBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string csv = _vm.ExportTelemetryCsv();
+            string path = System.IO.Path.Combine(AppContext.BaseDirectory, $"aether_telemetry_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
+            string tmp = path + ".tmp";
+            System.IO.File.WriteAllText(tmp, csv);
+            System.IO.File.Move(tmp, path, overwrite: true);
+            CaptureStatusText.Text = $"✓ Exported CSV to '{System.IO.Path.GetFileName(path)}'.";
+            DashboardLogger.Info(LogSource, $"Exported performance telemetry CSV to '{path}'");
+        }
+        catch (Exception ex)
+        {
+            CaptureStatusText.Text = $"✗ CSV export failed: {ex.Message}";
+            DashboardLogger.Error(LogSource, "Failed to export performance telemetry CSV", ex);
+        }
     }
 }

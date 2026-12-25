@@ -357,4 +357,14 @@ public sealed partial class WidgetsPage : Page
         await _vm.ResetAllOpacityAsync();
         StatusText.Text = _vm.StatusMessage;
     }
+
+    private async void ArrangePreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string preset)
+        {
+            DashboardLogger.Info(LogSource, $"Arrange layout preset clicked: '{preset}'");
+            await _vm.ArrangeWidgetsPresetAsync(preset);
+            StatusText.Text = _vm.StatusMessage;
+        }
+    }
 }

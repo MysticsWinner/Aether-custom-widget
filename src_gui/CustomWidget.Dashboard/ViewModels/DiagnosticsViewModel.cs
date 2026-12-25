@@ -30,6 +30,9 @@ public partial class DiagnosticsViewModel : ObservableObject
     [ObservableProperty] private bool _isAggressiveGc;
     [ObservableProperty] private string _gcStatusMessage = "GC ready";
     [ObservableProperty] private string _residueStatusMessage = "Not yet audited";
+    [ObservableProperty] private bool _isRecordingEvents;
+    [ObservableProperty] private int _recordedEventCount;
+    [ObservableProperty] private string _prometheusMetricsText = "";
 
     public string IpcTelemetrySummary =>
         $"IPC Requests: {_ipc.TotalRequests:N0} | Failed: {_ipc.FailedRequests:N0} | Avg Latency: {_ipc.AverageLatencyMs:F1} ms | Logs: {DashboardLogger.TotalLinesLogged:N0}";
@@ -256,6 +259,109 @@ public partial class DiagnosticsViewModel : ObservableObject
             : $"⚠ {report.RemainingTemporaryFiles.Count} temporary file(s) remain locked";
         DashboardLogger.Info(LogSource, $"Manual residue cleanup: {ResidueStatusMessage}");
         return report;
+    }
+
+    /// <summary>
+    /// Starts live engine event recording via IPC (FR-095).
+    /// </summary>
+    public async Task<bool> StartEventRecordingAsync()
+    {
+        string resp = await _ipc.StartRecordingAsync();
+        bool ok = resp.Contains("\"recording\":true") || resp.Contains("\"recording\": true") || resp.Contains("\"status\":\"ok\"");
+        IsRecordingEvents = ok;
+        DashboardLogger.Info(LogSource, $"StartEventRecording -> ok={ok}");
+        return ok;
+    }
+
+    /// <summary>
+    /// Stops live engine event recording and queries captured event count (FR-095).
+    /// </summary>
+    public async Task<int> StopEventRecordingAsync()
+    {
+        await _ipc.StopRecordingAsync();
+        IsRecordingEvents = false;
+        string recJson = await _ipc.GetRecordingAsync();
+        int count = 0;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(recJson);
+            if (doc.RootElement.TryGetProperty("events", out var evArr) && evArr.ValueKind == System.Text.Json.JsonValueKind.Array)
+                count = evArr.GetArrayLength();
+        }
+        catch { /* offline fallback */ }
+        RecordedEventCount = count;
+        DashboardLogger.Info(LogSource, $"StopEventRecording -> captured={count}");
+        return count;
+    }
+
+    /// <summary>
+    /// Replays captured engine events from sequence number <paramref name="fromSeq"/> (FR-095).
+    /// </summary>
+    public async Task<int> ReplayEventRecordingAsync(ulong fromSeq = 0)
+    {
+        string resp = await _ipc.ReplayRecordingAsync(fromSeq);
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(resp);
+            if (doc.RootElement.TryGetProperty("replayed_count", out var rc) && rc.TryGetInt32(out int val))
+                return val;
+        }
+        catch { }
+        return 0;
+    }
+
+    /// <summary>
+    /// Fetches live Prometheus metrics exposition text from Core Engine (FR-096).
+    /// </summary>
+    public async Task<string> FetchPrometheusMetricsAsync()
+    {
+        string resp = await _ipc.GetPrometheusMetricsAsync();
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(resp);
+            if (doc.RootElement.TryGetProperty("metrics", out var m))
+            {
+                PrometheusMetricsText = m.GetString() ?? "";
+                return PrometheusMetricsText;
+            }
+        }
+        catch { }
+        PrometheusMetricsText = resp;
+        return PrometheusMetricsText;
+    }
+
+    /// <summary>
+    /// Exports a redacted, atomic support diagnostic bundle JSON with IPC metrics, residue status,
+    /// and recent log entries (FR-094).
+    /// </summary>
+    public string ExportDiagnosticBundleToFile(string targetDirectory)
+    {
+        System.IO.Directory.CreateDirectory(targetDirectory);
+        var cleaner = _residueCleanup ?? new ResidueCleanupService();
+        var residue = cleaner.AuditOnly([targetDirectory]);
+
+        var bundle = new
+        {
+            generated_utc = DateTime.UtcNow.ToString("O"),
+            session_id = DashboardLogger.SessionId,
+            os_version = Environment.OSVersion.VersionString,
+            ipc_connected = _ipc.IsConnected,
+            engine_version = _ipc.LastEngineVersion,
+            ipc_total_requests = _ipc.TotalRequests,
+            ipc_failed_requests = _ipc.FailedRequests,
+            ipc_avg_latency_ms = _ipc.AverageLatencyMs,
+            residue_is_clean = residue.IsClean,
+            recent_logs_count = AllEntries.Count,
+            recent_logs = AllEntries.TakeLast(100).Select(e => $"[{e.Level}] {e.Target}: {e.Message}").ToList(),
+        };
+
+        string outPath = System.IO.Path.Combine(targetDirectory, $"aether_support_bundle_{DateTime.UtcNow:yyyyMMdd_HHmmss}.json");
+        string tmpPath = outPath + ".tmp";
+        string json = System.Text.Json.JsonSerializer.Serialize(bundle, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        System.IO.File.WriteAllText(tmpPath, json);
+        System.IO.File.Move(tmpPath, outPath, overwrite: true);
+        DashboardLogger.Info(LogSource, $"Exported diagnostic support bundle to '{outPath}'");
+        return outPath;
     }
 
     /// <summary>

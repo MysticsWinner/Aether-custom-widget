@@ -28,7 +28,8 @@
                             <TextBlock Text="Dynamic extensible palette — all cards, gauges, text, and badges adapt immediately"
                                        FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" TextWrapping="Wrap" />
                         </StackPanel>
-                        <ComboBox x:Name="ThemeCombo" Grid.Column="1" Width="180"
+                        <ComboBox x:Name="ThemeCombo" Grid.Column="1" Width="200"
+                                  AutomationProperties.Name="Theme Mode Selector"
                                   SelectionChanged="ThemeCombo_SelectionChanged" />
                     </Grid>
 
@@ -43,6 +44,51 @@
                         <TextBlock x:Name="ThemeContrastText" Text="" FontSize="12"
                                    Foreground="{StaticResource AetherTextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0,0,0" />
                     </StackPanel>
+
+                    <!-- Accent Color Override & Theme JSON Export (FR-080, FR-081) -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="Accent:" FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" VerticalAlignment="Center" />
+                        <Button Content="Sky" Tag="#00B4FF" Click="AccentPreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                        <Button Content="Emerald" Tag="#10B981" Click="AccentPreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                        <Button Content="Violet" Tag="#8B5CF6" Click="AccentPreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                        <Button Content="Amber" Tag="#F59E0B" Click="AccentPreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                        <Button Content="Rose" Tag="#F43F5E" Click="AccentPreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                        <Button Content="Reset Accent" Click="ResetAccent_Click" Padding="10,4,10,4" CornerRadius="4" />
+                        <Button Content="Export Theme JSON" Click="ExportThemeBtn_Click" Padding="10,4,10,4" CornerRadius="4" />
+                    </StackPanel>
+
+                    <!-- Accessibility Controls (FR-083) -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="Large Text Scale (120%)" FontWeight="SemiBold" FontSize="14"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                            <TextBlock Text="Scales dashboard typography and syncs accessibility state to Core Engine"
+                                       FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="LargeTextToggle" Grid.Column="1" IsOn="False"
+                                      AutomationProperties.Name="Toggle Large Text Scale"
+                                      Toggled="LargeTextToggle_Toggled" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="Reduce Motion" FontWeight="SemiBold" FontSize="14"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                            <TextBlock Text="Minimizes non-essential animations across desktop widgets and studio UI"
+                                       FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="ReduceMotionToggle" Grid.Column="1" IsOn="False"
+                                      AutomationProperties.Name="Toggle Reduce Motion"
+                                      Toggled="ReduceMotionToggle_Toggled" />
+                    </Grid>
                 </StackPanel>
             </Border>
 

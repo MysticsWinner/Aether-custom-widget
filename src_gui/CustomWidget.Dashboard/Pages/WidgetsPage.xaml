@@ -184,9 +184,17 @@
                 <PivotItem Header="2D Visual Canvas Editor">
                     <StackPanel Spacing="16" Margin="0,16,0,0">
                         <Border Style="{StaticResource AetherMetricCard}" Padding="16,12,16,12">
-                            <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
-                                <ToggleSwitch x:Name="SnapGridToggle" Header="Magnetic Grid Snap (16px)" IsOn="True" Toggled="SnapGridToggle_Toggled" />
-                                <TextBlock Text="Drag or nudge widgets on the 1920×1080 virtual desktop canvas with 8-point resize handles." VerticalAlignment="Center" Foreground="{StaticResource AetherTextSecondaryBrush}" FontSize="13" />
+                            <StackPanel Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
+                                    <ToggleSwitch x:Name="SnapGridToggle" Header="Magnetic Grid Snap (16px)" IsOn="True" Toggled="SnapGridToggle_Toggled" />
+                                    <TextBlock Text="Drag, nudge, or apply non-overlapping layout presets on the 1920×1080 virtual desktop canvas." VerticalAlignment="Center" Foreground="{StaticResource AetherTextSecondaryBrush}" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Layout Presets:" FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" VerticalAlignment="Center" />
+                                    <Button Content="📐 Top-Right Stack" Tag="top_right_stack" Click="ArrangePreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                                    <Button Content="🔲 Corner Dock" Tag="corner_dock" Click="ArrangePreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                                    <Button Content="➖ Horizontal Bar" Tag="horizontal_bar" Click="ArrangePreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 

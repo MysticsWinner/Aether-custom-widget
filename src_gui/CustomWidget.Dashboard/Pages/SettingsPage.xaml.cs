@@ -86,6 +86,8 @@ public sealed partial class SettingsPage : Page
             AutoStartToggle.IsOn = _vm.AutoStartEngine;
             DevModeToggle.IsOn = _vm.DevModeEnabled;
             AggressiveGcToggle.IsOn = _vm.AggressiveGcEnabled;
+            LargeTextToggle.IsOn = _vm.LargeTextEnabled;
+            ReduceMotionToggle.IsOn = _vm.ReduceMotionEnabled;
             CloudSyncToggle.IsOn = _vm.CloudSyncEnabled;
             AiToggle.IsOn = _vm.AiFeaturesEnabled;
             EngineVersionText.Text = _vm.EngineVersion;
@@ -149,6 +151,51 @@ public sealed partial class SettingsPage : Page
     {
         if (!_suppressUiEvents)
             _vm.AiFeaturesEnabled = AiToggle.IsOn;
+    }
+
+    private void LargeTextToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (!_suppressUiEvents)
+            _vm.LargeTextEnabled = LargeTextToggle.IsOn;
+    }
+
+    private void ReduceMotionToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (!_suppressUiEvents)
+            _vm.ReduceMotionEnabled = ReduceMotionToggle.IsOn;
+    }
+
+    private void AccentPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string hex)
+        {
+            _vm.ApplyCustomAccent(hex);
+            StatusText.Text = _vm.StatusMessage;
+        }
+    }
+
+    private void ResetAccent_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.ResetCustomAccent();
+        StatusText.Text = _vm.StatusMessage;
+    }
+
+    private void ExportThemeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string? json = _vm.ExportActiveThemeJson();
+            if (string.IsNullOrWhiteSpace(json)) return;
+            string exportPath = Path.Combine(AppContext.BaseDirectory, $"aether_theme_{_vm.SelectedThemeId}.theme.json");
+            File.WriteAllText(exportPath, json);
+            StatusText.Text = $"✓ Exported active theme to '{Path.GetFileName(exportPath)}'.";
+            DashboardLogger.Info(LogSource, $"Exported active theme JSON to '{exportPath}'");
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"✗ Theme export failed: {ex.Message}";
+            DashboardLogger.Error(LogSource, "Failed to export active theme JSON", ex);
+        }
     }
 
     private void ResetBtn_Click(object sender, RoutedEventArgs e)

@@ -43,6 +43,9 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="RecordEventsBtn" Content="⏺ Record Events" Click="RecordEventsBtn_Click" Padding="10,8,10,8" CornerRadius="6" />
+                <Button x:Name="PrometheusBtn" Content="📊 Metrics" Click="PrometheusBtn_Click" Padding="10,8,10,8" CornerRadius="6" />
+                <Button x:Name="SupportBundleBtn" Content="📦 Bundle" Click="SupportBundleBtn_Click" Padding="10,8,10,8" CornerRadius="6" />
                 <Button x:Name="CollectGcBtn" Content="🧹 Collect GC" Click="CollectGcBtn_Click"
                         Padding="12,8,12,8" CornerRadius="6" />
                 <Button x:Name="AuditResidueBtn" Content="🛡️ Clean Residue" Click="AuditResidueBtn_Click"

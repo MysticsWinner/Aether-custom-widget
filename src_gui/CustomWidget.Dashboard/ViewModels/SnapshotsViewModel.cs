@@ -306,6 +306,17 @@ public partial class SnapshotsViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Computes a deterministic lowercase 64-hex SHA-256 fingerprint for a snapshot item (FR-092).
+    /// </summary>
+    public static string ComputeSnapshotFingerprint(SnapshotItem snapshot)
+    {
+        if (snapshot is null) return "";
+        string canonical = $"{snapshot.Id}|{snapshot.Name}|{snapshot.ScopeText}|{snapshot.WidgetCountText}";
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(canonical));
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
     private void RunOnUiThread(Action action)
     {
         if (_dispatcherQueue is not null && !_dispatcherQueue.HasThreadAccess)

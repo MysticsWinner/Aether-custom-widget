@@ -92,6 +92,7 @@ public sealed partial class ServicesPage : Page
         EngineUptimeText.Text = $"Uptime: {_vm.EngineUptimeText}";
         EngineVersionBadge.Text = _vm.EngineVersionText;
         IpcStatsText.Text = _vm.IpcStatsText;
+        RecoveryStatsText.Text = $"Launch Mode: {_vm.LaunchModeText} | Watchdog: {_vm.WatchdogStatusText} | Quarantined: {_vm.QuarantinedCount}";
         BusyText.Text = _vm.BusyText;
         PingResultText.Text = _vm.PingResult;
 
