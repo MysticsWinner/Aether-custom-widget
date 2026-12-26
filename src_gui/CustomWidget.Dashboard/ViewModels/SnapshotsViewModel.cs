@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -31,6 +32,8 @@ public partial class SnapshotsViewModel : ObservableObject
     private const string LogSource = "SnapshotsViewModel";
     private readonly IAetherIpcService _ipc;
     private readonly DispatcherQueue? _dispatcherQueue;
+    private readonly object _uiSyncLock = new();
+    private readonly SemaphoreSlim _loadLock = new(1, 1);
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _statusMessage = "Ready";
@@ -47,6 +50,19 @@ public partial class SnapshotsViewModel : ObservableObject
 
     [RelayCommand]
     public async Task LoadSnapshotsAsync()
+    {
+        await _loadLock.WaitAsync();
+        try
+        {
+            await LoadSnapshotsCoreAsync();
+        }
+        finally
+        {
+            _loadLock.Release();
+        }
+    }
+
+    private async Task LoadSnapshotsCoreAsync()
     {
         RunOnUiThread(() =>
         {
@@ -320,8 +336,19 @@ public partial class SnapshotsViewModel : ObservableObject
     private void RunOnUiThread(Action action)
     {
         if (_dispatcherQueue is not null && !_dispatcherQueue.HasThreadAccess)
+        {
             _dispatcherQueue.TryEnqueue(() => action());
-        else
+        }
+        else if (_dispatcherQueue is not null)
+        {
             action();
+        }
+        else
+        {
+            lock (_uiSyncLock)
+            {
+                action();
+            }
+        }
     }
 }

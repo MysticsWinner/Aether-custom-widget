@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -40,6 +41,8 @@ public partial class SecurityViewModel : ObservableObject
     private const string LogSource = "SecurityViewModel";
     private readonly IAetherIpcService _ipc;
     private readonly DispatcherQueue? _dispatcherQueue;
+    private readonly object _uiSyncLock = new();
+    private readonly SemaphoreSlim _loadLock = new(1, 1);
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _statusMessage = "Sandbox Operational";
@@ -62,6 +65,19 @@ public partial class SecurityViewModel : ObservableObject
 
     [RelayCommand]
     public async Task LoadSecurityStatusAsync()
+    {
+        await _loadLock.WaitAsync();
+        try
+        {
+            await LoadSecurityStatusCoreAsync();
+        }
+        finally
+        {
+            _loadLock.Release();
+        }
+    }
+
+    private async Task LoadSecurityStatusCoreAsync()
     {
         RunOnUiThread(() =>
         {
@@ -264,8 +280,19 @@ public partial class SecurityViewModel : ObservableObject
     private void RunOnUiThread(Action action)
     {
         if (_dispatcherQueue is not null && !_dispatcherQueue.HasThreadAccess)
+        {
             _dispatcherQueue.TryEnqueue(() => action());
-        else
+        }
+        else if (_dispatcherQueue is not null)
+        {
             action();
+        }
+        else
+        {
+            lock (_uiSyncLock)
+            {
+                action();
+            }
+        }
     }
 }

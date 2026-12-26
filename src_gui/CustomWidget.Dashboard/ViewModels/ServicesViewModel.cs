@@ -26,6 +26,7 @@ public partial class ServicesViewModel : ObservableObject, IDisposable
     private readonly IAetherIpcService _ipc;
     private readonly ITelemetryPollerService _poller;
     private readonly DispatcherQueue? _dispatcherQueue;
+    private readonly object _uiSyncLock = new();
     private int _isRefreshingSubsystems;
     private int _isRefreshingDiagnostics;
     private bool _disposed;
@@ -494,9 +495,16 @@ public partial class ServicesViewModel : ObservableObject, IDisposable
         {
             _dispatcherQueue.TryEnqueue(() => action());
         }
-        else
+        else if (_dispatcherQueue is not null)
         {
             action();
+        }
+        else
+        {
+            lock (_uiSyncLock)
+            {
+                action();
+            }
         }
     }
 

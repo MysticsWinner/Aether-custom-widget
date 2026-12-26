@@ -29,6 +29,7 @@ public partial class WidgetsViewModel : ObservableObject, IDisposable
     private readonly ITelemetryPollerService _poller;
     private readonly IWidgetSettingsService _settingsService;
     private readonly DispatcherQueue? _dispatcherQueue;
+    private readonly object _uiSyncLock = new();
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _statusMessage = "";
@@ -822,9 +823,16 @@ public partial class WidgetsViewModel : ObservableObject, IDisposable
         {
             _dispatcherQueue.TryEnqueue(() => action());
         }
-        else
+        else if (_dispatcherQueue is not null)
         {
             action();
+        }
+        else
+        {
+            lock (_uiSyncLock)
+            {
+                action();
+            }
         }
     }
 

@@ -389,7 +389,7 @@ Every architectural claim has been hardened, validated against the Windows runti
 This PR delivers a comprehensive end-to-end WinUI 3 Dashboard (`CustomWidget.Dashboard`) and Rust `core_engine` reliability, theming, UX, and diagnostics upgrade across **72 files (+6,895 / -1,136 lines)**:
 - **Resolved all reported WinUI 3 Dashboard defects**: Services pane now reflects live externally launched `core_engine.exe` instances (`launch.ps1`), Widgets pane reliably discovers/loads/unloads/inspects/hot-reloads widgets with observable UI updates, Marketplace renders an intentional **Under Development Preview** pane, and switching themes dynamically updates every surface, text element, chart axis, titlebar caption, and log console with verified WCAG 2.1 contrast.
 - **Dynamic, Extensible Multi-Theme Engine**: Shipped **9 WCAG 2.1-verified built-in themes** (`dark`, `light`, `system`, `nord`, `high_contrast`, `solarized_light`, `solarized_dark`, `catppuccin_mocha`, `emerald_forest`), automatic `%LOCALAPPDATA%\Aether\themes\*.theme.json` custom theme discovery, live accent-color override, accessibility font-scale (`[0.85, 1.50]`), and in-place `SolidColorBrush` mutation so future themes require zero XAML edits.
-- **75 Iterative Functional & Non-Functional Requirements (`FR-028`–`FR-102` + `NFR-028`–`NFR-102`)**: Specified in [`docs/Project/FR_NFR_ITERATIVE_SPEC.md`](../Project/FR_NFR_ITERATIVE_SPEC.md), indexed in [`docs/Project/FUNCTIONAL_REQUIREMENTS.md`](../Project/FUNCTIONAL_REQUIREMENTS.md) (**102 total completed FRs**), and verified across **570 automated tests** (**467 Rust + 103 C# GUI**, `+33 tests`, `0 failures`, `0 warnings`), including dual live `core_engine.exe` Named Pipe E2E suites.
+- **75 Iterative Functional & Non-Functional Requirements (`FR-028`–`FR-102` + `NFR-028`–`NFR-102`)**: Specified in [`docs/Project/FR_NFR_ITERATIVE_SPEC.md`](../Project/FR_NFR_ITERATIVE_SPEC.md), indexed in [`docs/Project/FUNCTIONAL_REQUIREMENTS.md`](../Project/FUNCTIONAL_REQUIREMENTS.md) (**102 total completed FRs**), and verified across **571 automated tests** (**467 Rust + 104 C# GUI**, `+34 tests`, `0 failures`, `0 warnings`), including dual live `core_engine.exe` Named Pipe E2E suites.
 - **Comprehensive Logging & Verified Zero-Residue Lifecycle**: Unified 5 MiB × 3 rolling log rotation in both Rust (`DualEngineLogWriter` → `logs/engine.log`) and C# (`DashboardLogger` → `logs/dashboard.log`), removed `logs/engine.log` cross-process file-lock contention, and added `IResidueCleanupService` verifying `CORE_ENGINE_PROCS=0` and `STALE_TMP_COUNT=0`.
 
 ---
@@ -406,6 +406,7 @@ This PR delivers a comprehensive end-to-end WinUI 3 Dashboard (`CustomWidget.Das
 | **Snapshots ID Desync** | `SnapshotsViewModel` ignored engine-assigned `snapshot.id` values from `CreateSnapshot` responses. | Parsed authoritative engine-assigned `snapshot.id` and wired Export/Import + SHA-256 integrity fingerprinting (`FR-065`, `FR-091`). |
 | **Cross-Process `logs/engine.log` File-Lock Contention** | Both Rust `DualEngineLogWriter` and C# `ProcessManagerService.WriteToEngineLog` opened `logs/engine.log` concurrently (caught by live E2E test `FR-102`). | Removed redundant C# writes to `logs/engine.log` so Rust owns `logs/engine.log` exclusively while C# owns `logs/dashboard.log` (`FR-070`, `FR-071`, `FR-102`). |
 | **Safe Mode Structured JSON Parsing** | Rust `GetLaunchMode` returned `{"SafeMode":{"reason":"..."}}` which rendered raw JSON in Services pane (caught by live E2E test `FR-102`). | Updated `ServicesViewModel.RefreshRecoveryAndWatchdogAsync()` to parse structured Safe Mode JSON into `"Safe Mode (<reason>)"` and added one-click `ExitSafeModeAsync()` recovery (`FR-085`, `FR-102`). |
+| **Concurrent `ObservableCollection` Race in Headless/Async ViewModels** | Constructor fire-and-forget `_ = LoadSecurityStatusAsync()` raced with explicit `LoadSecurityStatusAsync()` when `_dispatcherQueue == null` (CI `Test_SecurityViewModel_Initialization_PopulatesCapabilitiesAndAudits`), throwing `ArgumentException` / `IndexOutOfRangeException` inside `List<T>.Insert`. | Serialized `LoadSecurityStatusAsync()` & `LoadSnapshotsAsync()` with `SemaphoreSlim(1, 1)` and guarded `RunOnUiThread` headless inline execution with `_uiSyncLock` across `SecurityViewModel`, `SnapshotsViewModel`, `ServicesViewModel`, and `WidgetsViewModel`; added `Test_SecurityViewModel_ConcurrentLoads_AreSerializedWithoutCollectionCorruption`. |
 
 ---
 
@@ -508,8 +509,8 @@ flowchart LR
 | Test Suite | Base (`main` @ `ee5522f`) | This PR (`cez/614acaee`) | Delta | Status |
 |---|---:|---:|---:|---|
 | **Rust Workspace (`cargo test --workspace -- --test-threads=1`)** | 461 | **467** | **+6** | **467 passed, 0 failed, 0 ignored** |
-| **C# WinUI 3 GUI (`dotnet test src_gui/CustomWidget.Dashboard.Tests`)** | 76 | **103** | **+27** | **103 passed, 0 failed, 0 skipped** |
-| **Total Automated Tests** | **537** | **570** | **+33** | **100% Pass Rate** |
+| **C# WinUI 3 GUI (`dotnet test src_gui/CustomWidget.Dashboard.Tests`)** | 76 | **104** | **+28** | **104 passed, 0 failed, 0 skipped** |
+| **Total Automated Tests** | **537** | **571** | **+34** | **100% Pass Rate** |
 | **Compiler Warnings (`cargo check` & `dotnet build -p:Platform=x64`)** | 0 | **0** | **0** | **Clean** |
 
 - Includes **2 full live `core_engine.exe` Named Pipe E2E suites** (`Test_FR077_NFR077_*` and `Test_FR102_NFR102_*`) validating IPC diagnostics, Safe Mode exit, discovery, profile switching, audit verification, rolling logs, and zero process/temp residue.

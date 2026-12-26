@@ -52,8 +52,8 @@
 
 ## Comprehensive Test Suite Status
 - **Rust Backend Workspace Tests**: **467 / 467 tests passing** (`cargo test --workspace -- --test-threads=1`; zero `cargo check --workspace` errors).
-- **WinUI 3 GUI & C# SDK MSTest Suite**: **103 / 103 tests passing** (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`; 0 build warnings, including dual live `core_engine.exe` E2E IPC & zero-residue suites).
-- **Total Combined Test Count**: **570 / 570 tests passing** (100% pass rate).
+- **WinUI 3 GUI & C# SDK MSTest Suite**: **104 / 104 tests passing** (`dotnet test src_gui/CustomWidget.Dashboard.Tests/CustomWidget.Dashboard.Tests.csproj`; 0 build warnings, including dual live `core_engine.exe` E2E IPC & zero-residue suites and concurrent ViewModel collection-safety regression tests).
+- **Total Combined Test Count**: **571 / 571 tests passing** (100% pass rate).
 - **Functional Requirements**: **102 completed** (`FR-001` – `FR-102`) in [`FUNCTIONAL_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FUNCTIONAL_REQUIREMENTS.md) & [`FR_NFR_ITERATIVE_SPEC.md`](file:///d:/Code/Aether-custom-widget/docs/Project/FR_NFR_ITERATIVE_SPEC.md) · **14 non-completed / partial** (`FR-NC-001` – `FR-NC-014`) in [`NON_COMPLETED_REQUIREMENTS.md`](file:///d:/Code/Aether-custom-widget/docs/Project/NON_COMPLETED_REQUIREMENTS.md).
 
 ---
