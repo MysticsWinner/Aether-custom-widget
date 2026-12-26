@@ -10,18 +10,11 @@ namespace CustomWidget.Dashboard.Services;
 
 /// <summary>
 /// Centralized structured logging utility for the Aether WinUI 3 Dashboard.
-/// Provides thread-safe dual output (Debug console + rolling log file) with
-/// severity levels, source tagging, and consistent timestamp formatting.
-///
-/// Usage:
-///   DashboardLogger.Info("MainWindow", "Navigation completed to Overview page");
-///   DashboardLogger.Error("AetherIpcService", "IPC call failed", exception);
+/// Provides thread-safe dual output (Debug console + size-capped rolling log file) with
+/// severity levels, session correlation ID, thread ID, source tagging, and consistent timestamps (FR-068).
 /// </summary>
 public static class DashboardLogger
 {
-    /// <summary>
-    /// Log severity levels ordered by increasing severity.
-    /// </summary>
     public enum LogLevel
     {
         Trace = 0,
@@ -32,10 +25,6 @@ public static class DashboardLogger
         Fatal = 5,
     }
 
-    /// <summary>
-    /// Minimum log level that will be written. Messages below this level are silently discarded.
-    /// Default: <see cref="LogLevel.Debug"/> in debug builds, <see cref="LogLevel.Info"/> in release.
-    /// </summary>
     public static LogLevel MinimumLevel { get; set; } =
 #if DEBUG
         LogLevel.Debug;
@@ -43,22 +32,40 @@ public static class DashboardLogger
         LogLevel.Info;
 #endif
 
-    /// <summary>
-    /// When true, log messages are also written to a file on disk.
-    /// </summary>
     public static bool EnableFileLogging { get; set; } = true;
+
+    /// <summary>
+    /// Maximum size of the active dashboard.log file before rolling rotation (default 5 MiB).
+    /// </summary>
+    public static long MaxLogFileBytes { get; set; } = 5 * 1024 * 1024;
+
+    /// <summary>
+    /// Maximum number of rotated backup log files retained (dashboard.1.log .. dashboard.N.log).
+    /// </summary>
+    public static int MaxBackupFiles { get; set; } = 3;
+
+    /// <summary>
+    /// Unique short correlation ID for the current dashboard process session.
+    /// </summary>
+    public static string SessionId { get; } = Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>
+    /// Current log file path if file logging has been initialized.
+    /// </summary>
+    public static string? LogFilePath => _logFilePath;
+
+    /// <summary>
+    /// Cumulative number of log entries accepted at or above <see cref="MinimumLevel"/>.
+    /// </summary>
+    public static long TotalLinesLogged => Interlocked.Read(ref _totalLinesLogged);
 
     private static string? _logFilePath;
     private static readonly object _fileLock = new();
     private static readonly ConcurrentQueue<string> _writeQueue = new();
-    private static int _isFlushingQueue; // 0 = idle, 1 = flushing
+    private static int _isFlushingQueue;
     private static bool _initialized;
+    private static long _totalLinesLogged;
 
-    /// <summary>
-    /// Initializes the logger with the workspace root directory.
-    /// Must be called once during app startup before any logging occurs.
-    /// Safe to call multiple times — subsequent calls are no-ops.
-    /// </summary>
     public static void Initialize(string workspaceRoot)
     {
         if (_initialized) return;
@@ -70,10 +77,10 @@ public static class DashboardLogger
             _logFilePath = Path.Combine(logsDir, "dashboard.log");
             _initialized = true;
 
-            // Write startup banner
             WriteToFile($"\n{"".PadRight(80, '═')}");
             WriteToFile($"  Aether Dashboard Logger Initialized — {DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}");
-            WriteToFile($"  Log File: {_logFilePath}");
+            WriteToFile($"  Session: {SessionId} | PID: {Environment.ProcessId}");
+            WriteToFile($"  Log File: {_logFilePath} (Max {MaxLogFileBytes / (1024 * 1024)} MB × {MaxBackupFiles + 1} files)");
             WriteToFile($"  Minimum Level: {MinimumLevel}");
             WriteToFile($"{"".PadRight(80, '═')}\n");
         }
@@ -84,14 +91,10 @@ public static class DashboardLogger
         }
     }
 
-    /// <summary>
-    /// Initializes the logger using the app's base directory when workspace root is unknown.
-    /// </summary>
     public static void InitializeDefault()
     {
         if (_initialized) return;
 
-        // Walk up from the assembly location to find Cargo.toml (workspace root)
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Cargo.toml")))
         {
@@ -100,6 +103,48 @@ public static class DashboardLogger
 
         string root = dir?.FullName ?? AppContext.BaseDirectory;
         Initialize(root);
+    }
+
+    /// <summary>
+    /// Rotates <paramref name="logFilePath"/> if its byte size exceeds <paramref name="maxBytes"/> (FR-068).
+    /// </summary>
+    public static bool RotateLogFileIfNeeded(string logFilePath, long maxBytes, int maxBackups)
+    {
+        if (string.IsNullOrWhiteSpace(logFilePath) || maxBytes <= 0 || !File.Exists(logFilePath))
+            return false;
+
+        try
+        {
+            var info = new FileInfo(logFilePath);
+            if (info.Length < maxBytes)
+                return false;
+
+            string dir = Path.GetDirectoryName(logFilePath) ?? ".";
+            string baseName = Path.GetFileNameWithoutExtension(logFilePath);
+            string ext = Path.GetExtension(logFilePath);
+
+            int backups = Math.Max(1, maxBackups);
+            string oldest = Path.Combine(dir, $"{baseName}.{backups}{ext}");
+            if (File.Exists(oldest))
+                File.Delete(oldest);
+
+            for (int i = backups - 1; i >= 1; i--)
+            {
+                string src = Path.Combine(dir, $"{baseName}.{i}{ext}");
+                string dst = Path.Combine(dir, $"{baseName}.{i + 1}{ext}");
+                if (File.Exists(src))
+                    File.Move(src, dst, overwrite: true);
+            }
+
+            string firstBackup = Path.Combine(dir, $"{baseName}.1{ext}");
+            File.Move(logFilePath, firstBackup, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[DashboardLogger] Rotation warning: {ex.Message}");
+            return false;
+        }
     }
 
     // ── Convenience Methods ──────────────────────────────────────────────────
@@ -124,17 +169,15 @@ public static class DashboardLogger
 
     // ── Core Log Method ─────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Writes a structured log entry to all active outputs (Debug console + file).
-    /// Thread-safe and non-blocking for file writes.
-    /// </summary>
     public static void Log(LogLevel level, string source, string message, Exception? ex = null)
     {
         if (level < MinimumLevel) return;
 
+        Interlocked.Increment(ref _totalLinesLogged);
         string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
         string levelTag = level.ToString().ToUpperInvariant().PadRight(5);
-        string logLine = $"[{timestamp}] [{levelTag}] [{source}] {message}";
+        int tid = Environment.CurrentManagedThreadId;
+        string logLine = $"[{timestamp}] [{levelTag}] [S:{SessionId}] [T:{tid}] [{source}] {message}";
 
         if (ex is not null)
         {
@@ -145,7 +188,6 @@ public static class DashboardLogger
             }
             if (ex.StackTrace is not null)
             {
-                // Include first 5 stack frames for conciseness
                 var frames = ex.StackTrace.Split('\n');
                 int maxFrames = Math.Min(5, frames.Length);
                 for (int i = 0; i < maxFrames; i++)
@@ -159,16 +201,13 @@ public static class DashboardLogger
             }
         }
 
-        // Always write to Debug console
         System.Diagnostics.Debug.WriteLine(logLine);
 
-        // Write to console (visible in dotnet run output)
         if (level >= LogLevel.Info)
         {
             Console.WriteLine(logLine);
         }
 
-        // Queue for async file write
         if (EnableFileLogging && _initialized)
         {
             _writeQueue.Enqueue(logLine);
@@ -180,7 +219,6 @@ public static class DashboardLogger
 
     private static void FlushQueueAsync()
     {
-        // Only one flush operation at a time
         if (Interlocked.CompareExchange(ref _isFlushingQueue, 1, 0) != 0)
             return;
 
@@ -194,7 +232,6 @@ public static class DashboardLogger
             {
                 Interlocked.Exchange(ref _isFlushingQueue, 0);
 
-                // Check if more items arrived while we were flushing
                 if (!_writeQueue.IsEmpty)
                 {
                     FlushQueueAsync();
@@ -211,7 +248,10 @@ public static class DashboardLogger
         {
             try
             {
-                using var writer = new StreamWriter(_logFilePath, append: true);
+                RotateLogFileIfNeeded(_logFilePath, MaxLogFileBytes, MaxBackupFiles);
+
+                using var fs = new FileStream(_logFilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                using var writer = new StreamWriter(fs);
                 while (_writeQueue.TryDequeue(out string? line))
                 {
                     writer.WriteLine(line);
@@ -220,7 +260,6 @@ public static class DashboardLogger
             }
             catch
             {
-                // File write failure — don't propagate, just drain the queue
                 while (_writeQueue.TryDequeue(out _)) { }
             }
         }
@@ -234,10 +273,6 @@ public static class DashboardLogger
         FlushQueueAsync();
     }
 
-    /// <summary>
-    /// Forces all queued log entries to be written to disk synchronously.
-    /// Call during application shutdown to ensure no logs are lost.
-    /// </summary>
     public static void Flush()
     {
         if (!_writeQueue.IsEmpty)

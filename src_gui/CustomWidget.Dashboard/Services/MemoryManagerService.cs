@@ -24,6 +24,7 @@ public sealed class MemoryManagerService : IMemoryManagerService, IDisposable
     private readonly ITelemetryPollerService _telemetryPoller;
     private readonly ILogCollectorService _logCollector;
     private readonly IAetherIpcService? _ipc;
+    private readonly IResidueCleanupService? _residueCleanup;
     private readonly DispatcherTimer? _autoMemoryTimer;
     private bool _isDisposed;
     private GarbageCollectionStats _lastStats;
@@ -71,12 +72,14 @@ public sealed class MemoryManagerService : IMemoryManagerService, IDisposable
         IProcessManagerService processManager,
         ITelemetryPollerService telemetryPoller,
         ILogCollectorService logCollector,
-        IAetherIpcService? ipc = null)
+        IAetherIpcService? ipc = null,
+        IResidueCleanupService? residueCleanup = null)
     {
         _processManager = processManager;
         _telemetryPoller = telemetryPoller;
         _logCollector = logCollector;
         _ipc = ipc;
+        _residueCleanup = residueCleanup;
 
         // Auto-detect development mode from environment, debugger, or CLI arguments
         bool devEnv = Environment.GetEnvironmentVariable("AETHER_DEV_MODE") is "1" or "true"
@@ -260,10 +263,17 @@ public sealed class MemoryManagerService : IMemoryManagerService, IDisposable
             await _logCollector.ClearLogsAsync();
             DashboardLogger.Debug(LogSource, "Log buffer cleared");
 
-            // 4. Flush dashboard logger before final GC
+            // 4. Clean stale temporary residue artifacts (FR-072, FR-073)
+            var residueReport = _residueCleanup?.CleanStaleArtifacts();
+            if (residueReport is not null)
+            {
+                DashboardLogger.Info(LogSource, $"Shutdown residue cleanup: removed={residueReport.RemovedFiles.Count}, remaining={residueReport.RemainingTemporaryFiles.Count}, clean={residueReport.IsClean}");
+            }
+
+            // 5. Flush dashboard logger before final GC
             DashboardLogger.Flush();
 
-            // 5. Force final aggressive garbage disposal and RAM working set release
+            // 6. Force final aggressive garbage disposal and RAM working set release
             OptimizeMemory(aggressive: true, compactLoh: true);
 
             DashboardLogger.Info(LogSource, "Full shutdown sequence completed successfully");

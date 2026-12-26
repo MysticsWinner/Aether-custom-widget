@@ -15,31 +15,63 @@
         <StackPanel Spacing="24">
 
             <!-- ══════ Header ══════ -->
-            <TextBlock Text="Services" FontSize="{StaticResource AetherFontSizeTitle}"
-                       FontWeight="Bold" Foreground="{StaticResource AetherTextPrimaryBrush}" />
-            <TextBlock Text="Engine lifecycle control and subsystem health monitoring"
-                       FontSize="{StaticResource AetherFontSizeBody}"
-                       Foreground="{StaticResource AetherTextSecondaryBrush}" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="Services" FontSize="{StaticResource AetherFontSizeTitle}"
+                               FontWeight="Bold" Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                    <TextBlock Text="Engine lifecycle control, live IPC diagnostics, and subsystem health monitoring"
+                               FontSize="{StaticResource AetherFontSizeBody}"
+                               Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                </StackPanel>
+                <Button x:Name="RefreshBtn" Grid.Column="1" Content="🔄  Refresh" Click="RefreshBtn_Click"
+                        Padding="14,8,14,8" CornerRadius="6" VerticalAlignment="Center" />
+            </Grid>
 
             <!-- ══════ Engine Control Card ══════ -->
             <Border Style="{StaticResource AetherMetricCard}">
-                <Grid>
+                <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Spacing="8">
-                        <TextBlock Text="Aether Core Engine" FontSize="18" FontWeight="SemiBold"
-                                   Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="Aether Core Engine" FontSize="18" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                            <Border CornerRadius="4" Padding="8,2,8,2" Background="{StaticResource AetherBadgeAccentBgBrush}" VerticalAlignment="Center">
+                                <TextBlock x:Name="EngineVersionBadge" Text="—" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{StaticResource AetherAccentBrush}" />
+                            </Border>
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Ellipse x:Name="EngineStatusDot" Width="10" Height="10"
                                      Fill="{StaticResource AetherErrorBrush}" VerticalAlignment="Center" />
-                            <TextBlock x:Name="EngineStatusText" Text="Stopped"
-                                       FontSize="14" Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                            <TextBlock x:Name="EngineStatusText" Text="Checking..."
+                                       FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                            <TextBlock x:Name="EngineOriginText" Text=""
+                                       FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{StaticResource AetherTextSecondaryBrush}" />
                         </StackPanel>
-                        <TextBlock x:Name="EnginePidText" Text="PID: —"
-                                   FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="20">
+                            <TextBlock x:Name="EnginePidText" Text="PID: —"
+                                       FontSize="12" FontFamily="Consolas"
+                                       Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                            <TextBlock x:Name="EngineUptimeText" Text="Uptime: —"
+                                       FontSize="12" FontFamily="Consolas"
+                                       Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                        </StackPanel>
+                        <TextBlock x:Name="IpcStatsText" Text=""
+                                   FontSize="12" FontFamily="Consolas"
+                                   Foreground="{StaticResource AetherTextDimBrush}" />
+                        <TextBlock x:Name="RecoveryStatsText" Text=""
+                                   FontSize="12" FontFamily="Consolas"
+                                   Foreground="{StaticResource AetherTextSecondaryBrush}" />
                         <TextBlock x:Name="BusyText" Text=""
                                    FontSize="12" Foreground="{StaticResource AetherWarningBrush}" />
                     </StackPanel>
@@ -89,12 +121,11 @@
                                     <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14"
                                                Foreground="{StaticResource AetherTextPrimaryBrush}" />
                                     <TextBlock Text="{Binding Description}" FontSize="12"
-                                               Foreground="{StaticResource AetherTextDimBrush}" />
+                                               Foreground="{StaticResource AetherTextSecondaryBrush}" />
                                 </StackPanel>
 
-                                <Border Grid.Column="2" CornerRadius="4" Padding="8,4,8,4" VerticalAlignment="Center"
-                                        Background="{Binding Health, Converter={StaticResource HealthToColor}}"
-                                        Opacity="0.2">
+                                <Border Grid.Column="2" CornerRadius="4" Padding="10,4,10,4" VerticalAlignment="Center"
+                                        Background="{Binding Health, Converter={StaticResource HealthToColor}, ConverterParameter=Bg}">
                                     <TextBlock Text="{Binding Health}" FontSize="11" FontWeight="SemiBold"
                                                Foreground="{Binding Health, Converter={StaticResource HealthToColor}}" />
                                 </Border>

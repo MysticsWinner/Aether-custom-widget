@@ -18,7 +18,7 @@
                 <StackPanel Grid.Column="0" Spacing="4">
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBlock Text="Security &amp; Plugin Sandbox Visualizer" FontSize="26" FontWeight="Bold" Foreground="{StaticResource AetherTextPrimaryBrush}" />
-                        <Border Background="{StaticResource AetherSuccessBrush}" Opacity="0.2" CornerRadius="10" Padding="8,2,8,2" VerticalAlignment="Center">
+                        <Border Background="{StaticResource AetherBadgeSuccessBgBrush}" CornerRadius="10" Padding="8,2,8,2" VerticalAlignment="Center">
                             <TextBlock Text="🛡️ AppContainer Active" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AetherSuccessBrush}" />
                         </Border>
                     </StackPanel>
@@ -26,6 +26,7 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Name="VerifyChainBtn" Content="✓ Verify Audit Chain" Click="VerifyChainBtn_Click" Padding="14,8,14,8" CornerRadius="6" />
                     <Button x:Name="RefreshBtn" Content="🔄 Refresh Status" Click="RefreshBtn_Click" Style="{StaticResource AccentButtonStyle}" Padding="14,8,14,8" CornerRadius="6" />
                 </StackPanel>
             </Grid>
@@ -64,6 +65,25 @@
 
             <TextBlock x:Name="StatusText" Text="Sandbox Operational" FontSize="13" Foreground="{StaticResource AetherTextSecondaryBrush}" />
 
+            <!-- ══════ Interactive Network Firewall Probe (FR-093) ══════ -->
+            <Border Style="{StaticResource AetherMetricCard}" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Interactive Network Policy Firewall Tester" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="FirewallWidgetInput" Grid.Column="0" Text="aether.plugin.system_pulse" PlaceholderText="Widget ID" AutomationProperties.Name="Firewall Widget ID" />
+                        <TextBox x:Name="FirewallDomainInput" Grid.Column="1" Text="api.open-meteo.com" PlaceholderText="Domain (e.g., api.open-meteo.com)" AutomationProperties.Name="Firewall Target Domain" />
+                        <Button x:Name="TestFirewallBtn" Grid.Column="2" Content="🔍 Test Domain" Click="TestFirewallBtn_Click" Style="{StaticResource AccentButtonStyle}" Padding="14,8,14,8" CornerRadius="6" />
+                    </Grid>
+                    <TextBlock x:Name="FirewallResultText" Text="" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                </StackPanel>
+            </Border>
+
             <!-- ══════ Capability Tokens Table ══════ -->
             <TextBlock Text="Active Capability Manifest Tokens" Style="{StaticResource AetherSectionHeader}" />
 
@@ -88,7 +108,7 @@
                                     <TextBlock Text="{Binding AuditInfo}" FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
                                 </StackPanel>
 
-                                <Border Grid.Column="2" CornerRadius="4" Padding="10,4,10,4" Background="{StaticResource AetherAccentBrush}" Opacity="0.15" VerticalAlignment="Center">
+                                <Border Grid.Column="2" CornerRadius="4" Padding="10,4,10,4" Background="{StaticResource AetherBadgeAccentBgBrush}" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding RiskLevel}" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AetherAccentBrush}" />
                                 </Border>
                             </Grid>
@@ -115,7 +135,7 @@
 
                                 <TextBlock Grid.Column="0" Text="{Binding Timestamp}" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherTextDimBrush}" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="1" Text="{Binding Subsystem}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource AetherAccentBrush}" VerticalAlignment="Center" />
-                                <Border Grid.Column="2" CornerRadius="3" Padding="6,2,6,2" Background="{StaticResource AetherSuccessBrush}" Opacity="0.15" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                <Border Grid.Column="2" CornerRadius="3" Padding="6,2,6,2" Background="{StaticResource AetherBadgeSuccessBgBrush}" VerticalAlignment="Center" HorizontalAlignment="Left">
                                     <TextBlock Text="{Binding Decision}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AetherSuccessBrush}" />
                                 </Border>
                                 <TextBlock Grid.Column="3" Text="{Binding Target}" FontSize="12" Foreground="{StaticResource AetherTextPrimaryBrush}" VerticalAlignment="Center" />

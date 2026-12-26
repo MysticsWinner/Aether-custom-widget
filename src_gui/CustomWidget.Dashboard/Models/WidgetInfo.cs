@@ -1,14 +1,25 @@
 // Copyright (c) Aether Platform. Licensed under the MIT License.
 
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace CustomWidget.Dashboard.Models;
 
 /// <summary>
-/// Detailed widget metadata for display in the Widgets management page & discovered plugins library.
+/// Detailed observable widget metadata for display in the Widgets management page &amp; discovered plugins library.
+/// Implements <see cref="ObservableObject"/> so state/loaded/lock/opacity bindings update live in WinUI 3 (FR-049).
 /// </summary>
-public sealed class WidgetInfo
+public sealed class WidgetInfo : ObservableObject
 {
+    private bool _isLoaded;
+    private bool _isLocked;
+    private double _opacity = 1.0;
+    private double _scale = 1.0;
+    private bool _enabled = true;
+    private int _positionX = 100;
+    private int _positionY = 100;
+
     [JsonPropertyName("id")]
     public string Id { get; set; } = "";
 
@@ -31,28 +42,70 @@ public sealed class WidgetInfo
     public string FolderPath { get; set; } = "";
 
     [JsonPropertyName("is_loaded")]
-    public bool IsLoaded { get; set; }
+    public bool IsLoaded
+    {
+        get => _isLoaded;
+        set
+        {
+            if (SetProperty(ref _isLoaded, value))
+            {
+                OnPropertyChanged(nameof(State));
+                OnPropertyChanged(nameof(IsActive));
+            }
+        }
+    }
 
     [JsonPropertyName("is_locked")]
-    public bool IsLocked { get; set; }
+    public bool IsLocked
+    {
+        get => _isLocked;
+        set => SetProperty(ref _isLocked, value);
+    }
 
     [JsonPropertyName("opacity")]
-    public double Opacity { get; set; } = 1.0;
+    public double Opacity
+    {
+        get => _opacity;
+        set => SetProperty(ref _opacity, value);
+    }
 
     [JsonPropertyName("scale")]
-    public double Scale { get; set; } = 1.0;
+    public double Scale
+    {
+        get => _scale;
+        set => SetProperty(ref _scale, value);
+    }
 
     [JsonPropertyName("enabled")]
-    public bool Enabled { get; set; } = true;
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            if (SetProperty(ref _enabled, value))
+            {
+                OnPropertyChanged(nameof(State));
+                OnPropertyChanged(nameof(IsActive));
+            }
+        }
+    }
 
     [JsonPropertyName("quick_swap")]
     public bool QuickSwap { get; set; } = false;
 
     [JsonPropertyName("position_x")]
-    public int PositionX { get; set; } = 100;
+    public int PositionX
+    {
+        get => _positionX;
+        set => SetProperty(ref _positionX, value);
+    }
 
     [JsonPropertyName("position_y")]
-    public int PositionY { get; set; } = 100;
+    public int PositionY
+    {
+        get => _positionY;
+        set => SetProperty(ref _positionY, value);
+    }
 
     [JsonPropertyName("target_fps")]
     public uint TargetFps { get; set; } = 60;
@@ -60,8 +113,10 @@ public sealed class WidgetInfo
     [JsonPropertyName("description")]
     public string Description { get; set; } = "";
 
+    [JsonIgnore]
     public string State => IsLoaded ? (Enabled ? "Running" : "Disabled") : "Available";
 
+    [JsonIgnore]
     public bool IsActive => IsLoaded && Enabled;
 }
 

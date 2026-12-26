@@ -24,16 +24,31 @@ public sealed partial class DesignTokensPage : Page
 
         _vm.PropertyChanged += (s, e) =>
         {
-            if (e.PropertyName == nameof(_vm.StatusMessage))
-                StatusText.Text = _vm.StatusMessage;
-            if (e.PropertyName == nameof(_vm.ActiveAccentHex))
-                AccentText.Text = $"Windows 11 System Accent: {_vm.ActiveAccentHex}";
-            if (e.PropertyName == nameof(_vm.ContrastRatioText))
-                StatusBadge.Text = _vm.ContrastRatioText;
+            if (DispatcherQueue != null && !DispatcherQueue.HasThreadAccess)
+            {
+                DispatcherQueue.TryEnqueue(SyncHeaderTexts);
+                return;
+            }
+            SyncHeaderTexts();
+        };
+
+        this.Loaded += (_, _) =>
+        {
+            SyncHeaderTexts();
+            _ = _vm.ResolveTokensCommand.ExecuteAsync(null);
+            DashboardLogger.Debug(LogSource, "DesignTokensPage loaded & resolving tokens");
         };
 
         this.Unloaded += (_, _) => DashboardLogger.Debug(LogSource, "DesignTokensPage unloaded");
-        DashboardLogger.Debug(LogSource, "DesignTokensPage loaded");
+        SyncHeaderTexts();
+        DashboardLogger.Debug(LogSource, "DesignTokensPage constructed");
+    }
+
+    private void SyncHeaderTexts()
+    {
+        StatusText.Text = _vm.StatusMessage;
+        AccentText.Text = $"Active Theme Accent: {_vm.ActiveAccentHex}";
+        StatusBadge.Text = _vm.ContrastRatioText;
     }
 
     private void ResolveBtn_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)

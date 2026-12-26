@@ -34,9 +34,23 @@
                                    Foreground="White" />
                     </Border>
                 </StackPanel>
-                <TextBlock Text="Browse log files, view project-wide diagnostic outputs, and send raw IPC control commands."
+                <TextBlock Text="Browse log files, audit temporary residue, collect garbage, and send raw IPC control commands."
                            FontSize="{StaticResource AetherFontSizeBody}"
                            Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                <TextBlock x:Name="RuntimeHealthLine" Text=""
+                           FontSize="12" FontFamily="Cascadia Code,Consolas"
+                           Foreground="{StaticResource AetherTextDimBrush}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="RecordEventsBtn" Content="⏺ Record Events" Click="RecordEventsBtn_Click" Padding="10,8,10,8" CornerRadius="6" />
+                <Button x:Name="PrometheusBtn" Content="📊 Metrics" Click="PrometheusBtn_Click" Padding="10,8,10,8" CornerRadius="6" />
+                <Button x:Name="SupportBundleBtn" Content="📦 Bundle" Click="SupportBundleBtn_Click" Padding="10,8,10,8" CornerRadius="6" />
+                <Button x:Name="CollectGcBtn" Content="🧹 Collect GC" Click="CollectGcBtn_Click"
+                        Padding="12,8,12,8" CornerRadius="6" />
+                <Button x:Name="AuditResidueBtn" Content="🛡️ Clean Residue" Click="AuditResidueBtn_Click"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Padding="12,8,12,8" CornerRadius="6" />
             </StackPanel>
         </Grid>
 
@@ -121,10 +135,10 @@
 
                     <!-- Text Viewer for selected Log File -->
                     <ScrollViewer Grid.Row="1" x:Name="LogScrollViewer" VerticalScrollBarVisibility="Auto" 
-                                  Background="#141522" CornerRadius="4" Padding="10">
+                                  Background="{StaticResource AetherConsoleBgBrush}" CornerRadius="4" Padding="10">
                         <TextBox x:Name="LogContentBox" IsReadOnly="True" AcceptsReturn="True" 
                                  TextWrapping="Wrap" BorderThickness="0" Background="Transparent" 
-                                 Foreground="#ECECEC" FontFamily="Cascadia Code,Consolas" FontSize="11" />
+                                 Foreground="{StaticResource AetherConsoleFgBrush}" FontFamily="Cascadia Code,Consolas" FontSize="11" />
                     </ScrollViewer>
 
                     <TextBlock Grid.Row="2" x:Name="LogStatusText" Text="Select a log file to view recent diagnostics." 

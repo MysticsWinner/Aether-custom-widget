@@ -66,7 +66,7 @@
                                 <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal" Spacing="10">
                                         <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="16" Foreground="{StaticResource AetherTextPrimaryBrush}" />
-                                        <Border CornerRadius="4" Padding="6,2,6,2" Background="{StaticResource AetherAccentBrush}" Opacity="0.15">
+                                        <Border CornerRadius="4" Padding="6,2,6,2" Background="{StaticResource AetherBadgeAccentBgBrush}">
                                             <TextBlock Text="{Binding SizeText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AetherAccentBrush}" />
                                         </Border>
                                     </StackPanel>
@@ -76,7 +76,7 @@
                                 </StackPanel>
 
                                 <!-- Widget Count Badge -->
-                                <Border Grid.Column="2" CornerRadius="4" Padding="10,4,10,4" Background="{StaticResource AetherSuccessBrush}" Opacity="0.15" VerticalAlignment="Center">
+                                <Border Grid.Column="2" CornerRadius="4" Padding="10,4,10,4" Background="{StaticResource AetherBadgeSuccessBgBrush}" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding WidgetCountText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AetherSuccessBrush}" />
                                 </Border>
 

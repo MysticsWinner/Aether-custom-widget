@@ -13,6 +13,7 @@ public interface IProcessManagerService : IDisposable
     string WorkspaceRoot { get; }
     bool IsEngineRunning { get; }
     int? EnginePid { get; }
+    bool IsManagedByDashboard => false;
 
     event Action<int>? OnEngineExited;
     event Action<string>? OnEngineOutput;

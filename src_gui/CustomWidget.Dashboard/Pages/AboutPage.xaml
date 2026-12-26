@@ -77,7 +77,7 @@
                         <TextBlock Grid.Row="0" Grid.Column="1" Text="Rust Async Daemon (tokio, windows-rs, DirectComposition, GDI)" FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="Management GUI:" FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="WinUI 3 (Windows App SDK 1.5, C# .NET 8, CommunityToolkit.Mvvm)" FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="WinUI 3 (Windows App SDK 2.2, C# .NET 8, CommunityToolkit.Mvvm)" FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
 
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="IPC Pipeline:" FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" />
                         <TextBlock Grid.Row="2" Grid.Column="1" Text="Win32 Async Named Pipes (\\.\pipe\CustomWidgetEngineControlPipe)" FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />

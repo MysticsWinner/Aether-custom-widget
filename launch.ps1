@@ -25,6 +25,7 @@
 param(
     [switch]$DaemonOnly,    # Only start the core engine
     [switch]$IncludeTui,    # Optional: start TUI tester helper
+    [switch]$IncludeGui,    # Optional: start WinUI 3 Management Dashboard (Aether Studio)
     [switch]$DashboardOnly  # Only start the TUI tester helper
 )
 
@@ -68,6 +69,17 @@ function Start-TuiTester {
     ) -WindowStyle Normal
 }
 
+function Start-WinUiDashboard {
+    Write-Host "  -> Starting Aether Studio (WinUI 3 Dashboard)..." -ForegroundColor Cyan
+    Start-Sleep -Seconds 2
+
+    Start-Process $PsExe -ArgumentList @(
+        "-NoExit",
+        "-Command",
+        "cd '$ProjectRoot\src_gui\CustomWidget.Dashboard'; Write-Host '  [Aether Studio WinUI 3]' -ForegroundColor Cyan; dotnet run -p:Platform=x64"
+    ) -WindowStyle Normal
+}
+
 # -- main ----------------------------------------------------------------------
 
 Write-Banner
@@ -97,6 +109,15 @@ Write-Host ""
 
 if ($DashboardOnly) {
     Start-TuiTester
+}
+elseif ($IncludeTui -and $IncludeGui) {
+    Start-CoreEngine
+    Start-TuiTester
+    Start-WinUiDashboard
+}
+elseif ($IncludeGui) {
+    Start-CoreEngine
+    Start-WinUiDashboard
 }
 elseif ($IncludeTui) {
     Start-CoreEngine

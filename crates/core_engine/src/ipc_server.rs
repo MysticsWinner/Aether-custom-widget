@@ -220,6 +220,10 @@ pub struct IpcSharedState {
     pub theme_store: theme_engine::DynamicThemeStore,
     /// Per-widget display configuration store (persists to per-widget JSON files).
     pub widget_config_store: Arc<Mutex<WidgetConfigStore>>,
+    /// Active desktop profile identifier persisted in runtime state (FR-059).
+    pub active_profile: Arc<Mutex<String>>,
+    /// Active theme mode string tracked across SetThemeMode calls (FR-046).
+    pub active_theme_mode: Arc<Mutex<String>>,
     /// Cryptographic append-only SHA-256 audit logger.
     pub audit_logger: Arc<Mutex<AuditLogger>>,
     /// Development mode flag.
@@ -292,6 +296,8 @@ impl IpcSharedState {
             theme_store: theme_engine::DynamicThemeStore::default(),
             audit_logger: Arc::new(Mutex::new(audit_log)),
             widget_config_store: Arc::new(Mutex::new(wcs)),
+            active_profile: Arc::new(Mutex::new("profile.coding".to_string())),
+            active_theme_mode: Arc::new(Mutex::new("dark".to_string())),
             dev_mode: Arc::new(std::sync::atomic::AtomicBool::new(dev_mode_env)),
             aggressive_gc: Arc::new(std::sync::atomic::AtomicBool::new(agg_env)),
             gc_interval_secs: Arc::new(std::sync::atomic::AtomicU64::new(gc_interval)),
@@ -494,6 +500,26 @@ pub async fn run_ipc_server(_state: IpcSharedState) -> Result<()> {
 
 // ── Command dispatcher ────────────────────────────────────────────────────────
 
+fn now_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Appends a tamper-evident SHA-256 audit block and records an event if the event recorder is active (FR-097, FR-098).
+fn record_audit_and_event(state: &IpcSharedState, subsystem: &str, event_type: &str, detail: &str) {
+    let ts = now_epoch_ms();
+    if let Ok(mut logger) = state.audit_logger.lock() {
+        let _ = logger.append_event(&format!("{subsystem}: {event_type} ({detail})"), ts);
+    }
+    if let Ok(mut rec) = state.event_recorder.lock() {
+        if rec.is_active() {
+            let _ = rec.record(event_type, Some(detail.to_string()), ts);
+        }
+    }
+}
+
 pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
     let cmd: ControlCommand = match serde_json::from_str(raw) {
         Ok(c) => c,
@@ -558,9 +584,13 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
                 schema.colors.insert("theme.text_primary".into(), "#FFFFFF".into());
             }
             state.theme_store.hot_swap_schema(schema);
+            if let Ok(mut tm) = state.active_theme_mode.lock() {
+                *tm = mode.clone();
+            }
             if mode.eq_ignore_ascii_case("system") {
                 state.theme_store.sync_windows_system_accent();
             }
+            record_audit_and_event(state, "theme_engine", "ThemeChanged", &mode);
             serde_json::json!({ "status": "ok", "theme": mode }).to_string()
         }
 
@@ -605,6 +635,7 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
             // Set desktop overlay window visible whenever ANY widget is loaded!
             state.desktop_window.set_visible(true);
             info!("[WIDGET_LIFECYCLE] VISUAL_ATTACHED → Desktop overlay set to visible for '{}'", widget_id);
+            record_audit_and_event(state, "plugin_runtime", "WidgetLoaded", &widget_id);
 
             serde_json::json!({ "status": "ok", "loaded": manifest_path, "widget_id": widget_id }).to_string()
         }
@@ -632,6 +663,7 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
                 state.desktop_window.set_visible(false);
                 info!("[WIDGET_LIFECYCLE] VISUAL_HIDDEN → Registry empty, desktop overlay hidden");
             }
+            record_audit_and_event(state, "plugin_runtime", "WidgetUnloaded", &widget_id);
 
             serde_json::json!({ "status": "ok", "unloaded": widget_id, "remaining_active": remaining_count }).to_string()
         }
@@ -676,6 +708,12 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
             let snap = state.cache.get_snapshot();
             static DAEMON_START_TIME: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
             let uptime_secs = DAEMON_START_TIME.get_or_init(std::time::Instant::now).elapsed().as_secs();
+            let active_widget_count = state.widget_registry.lock().map_or(0, |r| r.len());
+            let theme_mode = state.active_theme_mode.lock().map_or_else(|_| "dark".to_string(), |t| t.clone());
+            let active_profile = state.active_profile.lock().map_or_else(|_| "profile.coding".to_string(), |p| p.clone());
+            let workspace_root = std::env::current_dir()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
             serde_json::json!({
                 "status": "ok",
                 "pid": pid,
@@ -686,6 +724,10 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
                 "active_connections": active_conns,
                 "total_commands_dispatched": total_cmds,
                 "subsystem_count": 9,
+                "active_widget_count": active_widget_count,
+                "theme_mode": theme_mode,
+                "active_profile": active_profile,
+                "workspace_root": workspace_root,
                 "cpu_usage_pct": snap.cpu_usage_pct,
                 "memory_used_mb": snap.memory_used_mb,
                 "memory_total_mb": snap.memory_total_mb,
@@ -802,7 +844,10 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
                     serde_json::json!({"accent": accent}),
                     now_ms,
                 ) {
-                    Ok(snap) => serde_json::json!({ "status": "ok", "snapshot": snap }).to_string(),
+                    Ok(snap) => {
+                        record_audit_and_event(state, "config_manager", "SnapshotCreated", &snap.id);
+                        serde_json::json!({ "status": "ok", "snapshot": snap }).to_string()
+                    }
                     Err(e) => serde_json::json!({ "status": "error", "message": format!("{e}") }).to_string(),
                 }
             } else {
@@ -1201,19 +1246,41 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
 
         ControlCommand::SetDesktopProfile { profile_id } => {
             info!("IPC: SetDesktopProfile -> profile='{}'", profile_id);
+            if let Ok(mut active) = state.active_profile.lock() {
+                *active = profile_id.clone();
+            }
+            record_audit_and_event(state, "config_manager", "ProfileSwitched", &profile_id);
             serde_json::json!({ "status": "ok", "profile_id": profile_id }).to_string()
         }
 
         ControlCommand::GetActiveProfile => {
             info!("IPC: GetActiveProfile");
-            let profile = config_manager::DesktopProfile::default();
-            serde_json::json!({ "status": "ok", "profile": profile }).to_string()
+            let active_id = state.active_profile.lock().map_or_else(|_| "profile.coding".to_string(), |p| p.clone());
+            let mut profile = config_manager::DesktopProfile::default();
+            profile.id = active_id.clone();
+            serde_json::json!({ "status": "ok", "profile_id": active_id, "profile": profile }).to_string()
         }
 
         ControlCommand::ListProfiles => {
             info!("IPC: ListProfiles");
-            let profiles = vec![config_manager::DesktopProfile::default()];
-            serde_json::json!({ "status": "ok", "profiles": profiles }).to_string()
+            let active_id = state.active_profile.lock().map_or_else(|_| "profile.coding".to_string(), |p| p.clone());
+            let canonical = [
+                ("profile.coding", "Coding Profile", 60, "Mica"),
+                ("profile.gaming", "Gaming Profile", 120, "Disabled"),
+                ("profile.minimal", "Minimal Profile", 15, "Solid"),
+                ("profile.battery", "Battery Saver Profile", 10, "Disabled"),
+                ("profile.creative", "Creative Studio Profile", 60, "Acrylic"),
+            ];
+            let profiles: Vec<serde_json::Value> = canonical.iter().map(|(id, name, fps, mat)| {
+                serde_json::json!({
+                    "id": id,
+                    "name": name,
+                    "target_fps": fps,
+                    "material": mat,
+                    "is_active": *id == active_id,
+                })
+            }).collect();
+            serde_json::json!({ "status": "ok", "active_profile": active_id, "profiles": profiles }).to_string()
         }
 
         ControlCommand::ResolveDesignTokens { theme_id } => {
@@ -1265,9 +1332,30 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
                 custom_paths.into_iter().map(std::path::PathBuf::from).collect()
             } else {
                 let mut p = Vec::new();
+                // Targeted fast scan paths (FR-048) instead of walking unrelated repo directories
                 if let Ok(curr) = std::env::current_dir() {
-                    p.push(curr.clone());
-                    p.push(curr.join("crates"));
+                    let crates_dir = curr.join("crates");
+                    if crates_dir.exists() {
+                        p.push(crates_dir);
+                    }
+                    let widgets_dir = curr.join("widgets");
+                    if widgets_dir.exists() {
+                        p.push(widgets_dir);
+                    }
+                }
+                // Walk up from current executable to locate workspace crates/ when launched from another cwd
+                if let Ok(exe_path) = std::env::current_exe() {
+                    let mut dir_opt = exe_path.parent();
+                    while let Some(d) = dir_opt {
+                        if d.join("Cargo.toml").exists() && d.join("crates").exists() {
+                            let crates_dir = d.join("crates");
+                            if !p.contains(&crates_dir) {
+                                p.push(crates_dir);
+                            }
+                            break;
+                        }
+                        dir_opt = d.parent();
+                    }
                 }
                 if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
                     p.push(std::path::PathBuf::from(local_appdata).join("Aether").join("widgets"));
@@ -1276,7 +1364,35 @@ pub fn dispatch_command(raw: &str, state: &IpcSharedState) -> String {
             };
 
             let discovered = dev_tools::WidgetDiscoveryScanner::scan_directories(&paths, &loaded_ids);
-            serde_json::json!({ "status": "ok", "discovered_widgets": discovered }).to_string()
+            // Enrich discovered items with persisted WidgetConfigStore display options (FR-053)
+            let enriched: Vec<serde_json::Value> = discovered.into_iter().map(|w| {
+                let (opacity, scale, locked, enabled) = state.widget_config_store.lock()
+                    .map(|mut s| {
+                        let cfg = s.get_or_default(&w.id);
+                        (cfg.display_options.opacity, cfg.display_options.scale,
+                         cfg.display_options.locked, cfg.display_options.enabled)
+                    })
+                    .unwrap_or((1.0, 1.0, w.is_locked, true));
+                serde_json::json!({
+                    "id": w.id,
+                    "name": w.name,
+                    "author": w.author,
+                    "version": w.version,
+                    "update_interval_ms": w.update_interval_ms,
+                    "manifest_path": w.manifest_path,
+                    "folder_path": w.folder_path,
+                    "is_loaded": w.is_loaded,
+                    "is_locked": locked,
+                    "opacity": opacity,
+                    "scale": scale,
+                    "enabled": enabled,
+                    "position_x": w.position_x,
+                    "position_y": w.position_y,
+                    "target_fps": w.target_fps,
+                    "description": w.description,
+                })
+            }).collect();
+            serde_json::json!({ "status": "ok", "discovered_widgets": enriched }).to_string()
         }
 
         ControlCommand::ListWidgets => {
@@ -1900,6 +2016,113 @@ element_type = "text"
             let _ = writer2.write_all(&vec![b'x'; 2048]).await;
         });
         assert_eq!(read_ipc_frame(&mut reader2, 512).await, FrameReadResult::Oversized);
+    }
+
+    #[test]
+    fn test_fr046_diagnostics_includes_active_widgets_theme_and_profile() {
+        let state = make_state();
+        let _ = dispatch_command(r#"{"SetThemeMode":{"mode":"light"}}"#, &state);
+        let _ = dispatch_command(r#"{"SetDesktopProfile":{"profile_id":"profile.gaming"}}"#, &state);
+
+        let resp = dispatch_command("\"GetDiagnostics\"", &state);
+        let val: serde_json::Value = serde_json::from_str(&resp).expect("valid JSON");
+        assert_eq!(val["status"], "ok");
+        assert_eq!(val["active_widget_count"], 3);
+        assert_eq!(val["theme_mode"], "light");
+        assert_eq!(val["active_profile"], "profile.gaming");
+        assert!(val["pid"].as_u64().unwrap_or(0) > 0);
+    }
+
+    #[test]
+    fn test_fr048_fr053_discover_widgets_targeted_scan_and_persisted_options() {
+        let state = make_state();
+        let _ = dispatch_command(
+            r#"{"UpdateWidgetDisplayOptions":{"widget_id":"aether.plugin.system_pulse","opacity":0.65,"scale":1.25,"locked":true,"enabled":true}}"#,
+            &state,
+        );
+
+        let crates_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        let cmd = serde_json::json!({
+            "DiscoverWidgets": { "search_paths": [crates_dir.to_string_lossy()] }
+        })
+        .to_string();
+
+        let start = std::time::Instant::now();
+        let resp = dispatch_command(&cmd, &state);
+        let elapsed_ms = start.elapsed().as_millis();
+
+        let val: serde_json::Value = serde_json::from_str(&resp).expect("valid JSON");
+        assert_eq!(val["status"], "ok");
+        let list = val["discovered_widgets"].as_array().expect("array");
+        assert_eq!(list.len(), 3, "must discover all 3 built-in plugins");
+
+        let pulse = list
+            .iter()
+            .find(|w| w["id"] == "aether.plugin.system_pulse")
+            .expect("system_pulse must be discovered");
+        assert_eq!(pulse["is_loaded"], true);
+        assert_eq!(pulse["is_locked"], true);
+        assert!((pulse["opacity"].as_f64().unwrap() - 0.65).abs() < 0.01);
+        assert!(elapsed_ms < 2000, "targeted discovery must be fast, took {elapsed_ms}ms");
+    }
+
+    #[test]
+    fn test_fr059_set_and_get_active_profile_stateful_roundtrip() {
+        let state = make_state();
+        let set_resp = dispatch_command(r#"{"SetDesktopProfile":{"profile_id":"profile.creative"}}"#, &state);
+        assert!(set_resp.contains("profile.creative"));
+
+        let get_resp = dispatch_command("\"GetActiveProfile\"", &state);
+        let val: serde_json::Value = serde_json::from_str(&get_resp).expect("valid JSON");
+        assert_eq!(val["status"], "ok");
+        assert_eq!(val["profile_id"], "profile.creative");
+        assert_eq!(val["profile"]["id"], "profile.creative");
+    }
+
+    #[test]
+    fn test_fr097_fr098_ipc_mutations_record_tamper_evident_audit_and_events() {
+        let state = make_state();
+        let _ = dispatch_command("\"StartRecording\"", &state);
+        let _ = dispatch_command(r#"{"SetThemeMode":{"mode":"light"}}"#, &state);
+        let _ = dispatch_command(r#"{"SetDesktopProfile":{"profile_id":"profile.minimal"}}"#, &state);
+
+        let verify_resp = dispatch_command("\"VerifyAuditChain\"", &state);
+        let verify_val: serde_json::Value = serde_json::from_str(&verify_resp).expect("valid JSON");
+        assert_eq!(verify_val["valid"], true, "Audit chain must remain cryptographically valid after mutations");
+
+        let logs_resp = dispatch_command("\"GetAuditLogs\"", &state);
+        let logs_val: serde_json::Value = serde_json::from_str(&logs_resp).expect("valid JSON");
+        let chain = logs_val["chain"].as_array().expect("chain array");
+        assert!(chain.len() >= 2, "Audit chain should contain recorded mutation blocks");
+
+        let rec_resp = dispatch_command("\"GetRecording\"", &state);
+        let rec_val: serde_json::Value = serde_json::from_str(&rec_resp).expect("valid JSON");
+        let events = rec_val["events"].as_array().expect("events array");
+        assert!(events.len() >= 2, "Event recorder should capture ThemeChanged and ProfileSwitched");
+        assert!(events.iter().any(|e| e["event_type"] == "ThemeChanged"));
+        assert!(events.iter().any(|e| e["event_type"] == "ProfileSwitched"));
+
+        let replay_resp = dispatch_command(r#"{"ReplayRecording":{"from_seq":1}}"#, &state);
+        let replay_val: serde_json::Value = serde_json::from_str(&replay_resp).expect("valid JSON");
+        assert!(replay_val["replayed_count"].as_u64().unwrap_or(0) >= 2);
+    }
+
+    #[test]
+    fn test_fr100_list_profiles_returns_all_five_canonical_profiles_with_active_flag() {
+        let state = make_state();
+        let _ = dispatch_command(r#"{"SetDesktopProfile":{"profile_id":"profile.battery"}}"#, &state);
+
+        let list_resp = dispatch_command("\"ListProfiles\"", &state);
+        let val: serde_json::Value = serde_json::from_str(&list_resp).expect("valid JSON");
+        assert_eq!(val["status"], "ok");
+        assert_eq!(val["active_profile"], "profile.battery");
+
+        let profiles = val["profiles"].as_array().expect("profiles array");
+        assert_eq!(profiles.len(), 5);
+        let battery = profiles.iter().find(|p| p["id"] == "profile.battery").expect("battery profile");
+        assert_eq!(battery["is_active"], true);
+        let coding = profiles.iter().find(|p| p["id"] == "profile.coding").expect("coding profile");
+        assert_eq!(coding["is_active"], false);
     }
 }
 

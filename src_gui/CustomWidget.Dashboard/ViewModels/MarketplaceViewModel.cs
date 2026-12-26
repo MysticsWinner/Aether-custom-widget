@@ -77,6 +77,17 @@ public partial class MarketplaceViewModel : ObservableObject
     [ObservableProperty] private string _searchQuery = "";
     [ObservableProperty] private string _selectedCategory = "All Categories";
 
+    /// <summary>
+    /// Indicates that the remote Widget Marketplace storefront is actively under development (FR-057).
+    /// </summary>
+    public bool IsUnderDevelopment => true;
+
+    /// <summary>
+    /// User-facing status notice shown in the Marketplace preview page (FR-056, FR-057).
+    /// </summary>
+    public string DevelopmentNotice =>
+        "The Aether Widget Marketplace is currently being developed. Remote package search, community reviews, and signed .cwp installs are coming in a future release. Built-in and local widget.toml plugins can be managed today in the Widgets pane.";
+
     public ObservableCollection<MarketplacePackageItem> FilteredPackages { get; } = new();
 
     public MarketplaceViewModel(IAetherIpcService ipc)

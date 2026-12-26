@@ -1,6 +1,9 @@
+// Copyright (c) Aether Platform. Licensed under the MIT License.
+
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -75,14 +78,44 @@ public partial class ProfilesViewModel : ObservableObject
                 new() { Id = "profile.creative", Name = "Creative Studio Profile", Description = "Full resolution acrylic glass blur, color calibrated layout for Adobe & Photoshop.", SpecsText = "Target FPS: 60 | Materials: Acrylic", TargetFps = 60, Material = "Acrylic", IsActive = false }
             };
 
-            // Query IPC engine for active profile
-            string json = await _ipc.SendRawCommandAsync("{\"type\":\"GetActiveProfile\"}");
+            // FR-058 Fix: use canonical Rust serde unit-variant JSON ("GetActiveProfile")
+            string json = await _ipc.GetActiveProfileAsync();
             DashboardLogger.Debug(LogSource, $"GetActiveProfile IPC response: {json}");
+
+            if (!string.IsNullOrWhiteSpace(json) && !json.Contains("\"status\":\"error\"") && !json.Contains("\"status\": \"error\""))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(json);
+                    if (doc.RootElement.TryGetProperty("profile_id", out var pidEl))
+                    {
+                        string? liveId = pidEl.GetString();
+                        if (!string.IsNullOrWhiteSpace(liveId) && defaultList.Any(p => p.Id.Equals(liveId, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            ActiveProfileId = liveId;
+                        }
+                    }
+                    else if (doc.RootElement.TryGetProperty("profile", out var profEl)
+                        && profEl.ValueKind == JsonValueKind.Object
+                        && profEl.TryGetProperty("id", out var nestedId))
+                    {
+                        string? liveId = nestedId.GetString();
+                        if (!string.IsNullOrWhiteSpace(liveId) && defaultList.Any(p => p.Id.Equals(liveId, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            ActiveProfileId = liveId;
+                        }
+                    }
+                }
+                catch (Exception parseEx)
+                {
+                    DashboardLogger.Debug(LogSource, $"Could not parse active profile response: {parseEx.Message}");
+                }
+            }
 
             Profiles.Clear();
             foreach (var p in defaultList)
             {
-                p.IsActive = (p.Id == ActiveProfileId);
+                p.IsActive = p.Id.Equals(ActiveProfileId, StringComparison.OrdinalIgnoreCase);
                 Profiles.Add(p);
             }
 
@@ -111,15 +144,13 @@ public partial class ProfilesViewModel : ObservableObject
 
         try
         {
-            var cmd = new { SetDesktopProfile = new { profile_id = profile.Id } };
-            string json = System.Text.Json.JsonSerializer.Serialize(cmd);
-            await _ipc.SendRawCommandAsync(json);
+            await _ipc.SetDesktopProfileAsync(profile.Id);
 
             ActiveProfileId = profile.Id;
 
             foreach (var p in Profiles)
             {
-                p.IsActive = (p.Id == profile.Id);
+                p.IsActive = p.Id.Equals(profile.Id, StringComparison.OrdinalIgnoreCase);
                 p.NotifyStateChanged();
             }
 

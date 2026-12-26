@@ -33,4 +33,21 @@ public class SecurityViewModelTests
         var item = new CapabilityTokenItem { Category = "Hardware Telemetry" };
         Assert.AreEqual("(Hardware Telemetry)", item.CategoryText);
     }
+
+    [TestMethod]
+    public async Task Test_SecurityViewModel_ConcurrentLoads_AreSerializedWithoutCollectionCorruption()
+    {
+        // Regression test for CI race where constructor fire-and-forget LoadSecurityStatusAsync()
+        // and explicit LoadSecurityStatusAsync() completed simultaneously off-UI-thread and corrupted
+        // ObservableCollection<T> backing arrays.
+        var tasks = new Task[8];
+        for (int i = 0; i < tasks.Length; i++)
+            tasks[i] = _viewModel.LoadSecurityStatusAsync();
+
+        await Task.WhenAll(tasks);
+
+        Assert.AreEqual(5, _viewModel.Capabilities.Count, "Capabilities must remain intact after concurrent loads.");
+        Assert.IsTrue(_viewModel.AuditLogs.Count > 0, "AuditLogs must remain populated after concurrent loads.");
+        Assert.IsFalse(_viewModel.IsBusy, "IsBusy must be false once all concurrent loads settle.");
+    }
 }
