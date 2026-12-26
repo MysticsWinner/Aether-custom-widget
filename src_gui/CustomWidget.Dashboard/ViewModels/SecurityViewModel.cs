@@ -1,8 +1,16 @@
+// Copyright (c) Aether Platform. Licensed under the MIT License.
+
+using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CustomWidget.Dashboard.Services;
 using CustomWidget.Dashboard.Services.Interfaces;
+using Microsoft.UI.Dispatching;
 
 namespace CustomWidget.Dashboard.ViewModels;
 
@@ -11,7 +19,7 @@ public class CapabilityTokenItem
     public string Name { get; set; } = "";
     public string Category { get; set; } = "";
     public string RiskLevel { get; set; } = "Low Risk";
-    public string RiskColor { get; set; } = "#107C41"; // AetherSuccessBrush
+    public string RiskColor { get; set; } = "#107C41";
     public bool IsGranted { get; set; } = true;
     public string AuditInfo { get; set; } = "";
 
@@ -30,10 +38,16 @@ public class SecurityAuditEntry
 
 public partial class SecurityViewModel : ObservableObject
 {
+    private const string LogSource = "SecurityViewModel";
     private readonly IAetherIpcService _ipc;
+    private readonly DispatcherQueue? _dispatcherQueue;
+    private readonly object _uiSyncLock = new();
+    private readonly SemaphoreSlim _loadLock = new(1, 1);
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _statusMessage = "Sandbox Operational";
+    [ObservableProperty] private string _auditChainStatusText = "Not yet verified";
+    [ObservableProperty] private bool _isAuditChainValid = true;
     [ObservableProperty] private string _appContainerStatus = "ACTIVE (AppContainer Isolation Enforcement)";
     [ObservableProperty] private string _jobObjectLimits = "RAM Limit: 256 MB per widget | CPU Quota: 15% max per tick";
     [ObservableProperty] private string _integrityLevel = "Low Integrity Level (S-1-16-4096)";
@@ -45,14 +59,31 @@ public partial class SecurityViewModel : ObservableObject
     public SecurityViewModel(IAetherIpcService ipc)
     {
         _ipc = ipc;
+        try { _dispatcherQueue = DispatcherQueue.GetForCurrentThread(); } catch { }
         _ = LoadSecurityStatusAsync();
     }
 
     [RelayCommand]
     public async Task LoadSecurityStatusAsync()
     {
-        IsBusy = true;
-        StatusMessage = "Inspecting AppContainer process boundaries and active capability tokens...";
+        await _loadLock.WaitAsync();
+        try
+        {
+            await LoadSecurityStatusCoreAsync();
+        }
+        finally
+        {
+            _loadLock.Release();
+        }
+    }
+
+    private async Task LoadSecurityStatusCoreAsync()
+    {
+        RunOnUiThread(() =>
+        {
+            IsBusy = true;
+            StatusMessage = "Inspecting AppContainer process boundaries and active capability tokens...";
+        });
 
         try
         {
@@ -65,10 +96,6 @@ public partial class SecurityViewModel : ObservableObject
                 new() { Name = "FileSystem.System32.Write", Category = "OS Kernel Write", RiskLevel = "Critical (Blocked)", RiskColor = "#E81123", IsGranted = false, AuditInfo = "BLOCKED by policy engine: arbitrary system file writes are denied" }
             };
 
-            Capabilities.Clear();
-            foreach (var c in caps) Capabilities.Add(c);
-
-            // Default baseline audit entries in case engine is offline or audit log is empty
             var fallbackAudits = new List<SecurityAuditEntry>
             {
                 new() { Timestamp = DateTime.Now.AddSeconds(-12).ToString("HH:mm:ss"), Subsystem = "capability_broker", Decision = "ALLOW", DecisionColor = "#107C41", Target = "aether.plugin.system_pulse", SignatureStatus = "Ed25519 Validated (SHA-256)" },
@@ -78,22 +105,21 @@ public partial class SecurityViewModel : ObservableObject
             };
 
             bool populatedFromLiveChain = false;
+            var liveAudits = new List<SecurityAuditEntry>();
 
-            // Query live audit logs from engine daemon
             string auditJson = await _ipc.GetSecurityAuditLogsAsync();
-            if (!string.IsNullOrWhiteSpace(auditJson) && !auditJson.Contains("\"status\": \"error\""))
+            if (!string.IsNullOrWhiteSpace(auditJson) && !auditJson.Contains("\"status\": \"error\"") && !auditJson.Contains("\"status\":\"error\""))
             {
                 using var doc = JsonDocument.Parse(auditJson);
                 if (doc.RootElement.TryGetProperty("chain", out var chainProp) && chainProp.ValueKind == JsonValueKind.Array)
                 {
-                    var liveAudits = new List<SecurityAuditEntry>();
                     foreach (var entry in chainProp.EnumerateArray())
                     {
-                        long ts = entry.TryGetProperty("timestamp_ms", out var tProp) ? tProp.GetInt64() : 0;
+                        long ts = entry.TryGetProperty("timestamp_ms", out var tProp) && tProp.TryGetInt64(out var tVal) ? tVal : 0;
                         string eventStr = entry.TryGetProperty("event", out var eProp) ? (eProp.GetString() ?? "") : "";
-                        ulong index = entry.TryGetProperty("index", out var iProp) ? iProp.GetUInt64() : 0;
+                        ulong index = entry.TryGetProperty("index", out var iProp) && iProp.TryGetUInt64(out var iVal) ? iVal : 0;
 
-                        string timeStr = ts > 0 
+                        string timeStr = ts > 0
                             ? DateTimeOffset.FromUnixTimeMilliseconds(ts).LocalDateTime.ToString("HH:mm:ss")
                             : DateTime.Now.ToString("HH:mm:ss");
 
@@ -109,7 +135,7 @@ public partial class SecurityViewModel : ObservableObject
                             target = parts[1].Trim();
                         }
 
-                        if (eventStr.Contains("deny", StringComparison.OrdinalIgnoreCase) || 
+                        if (eventStr.Contains("deny", StringComparison.OrdinalIgnoreCase) ||
                             eventStr.Contains("reject", StringComparison.OrdinalIgnoreCase) ||
                             eventStr.Contains("block", StringComparison.OrdinalIgnoreCase))
                         {
@@ -119,12 +145,10 @@ public partial class SecurityViewModel : ObservableObject
                         else if (eventStr.Contains("verify", StringComparison.OrdinalIgnoreCase))
                         {
                             decision = "VERIFY";
-                            decisionColor = "#107C41";
                         }
                         else if (eventStr.Contains("enforce", StringComparison.OrdinalIgnoreCase))
                         {
                             decision = "ENFORCE";
-                            decisionColor = "#107C41";
                         }
 
                         liveAudits.Add(new SecurityAuditEntry
@@ -139,35 +163,136 @@ public partial class SecurityViewModel : ObservableObject
                     }
 
                     if (liveAudits.Count > 0)
-                    {
-                        AuditLogs.Clear();
-                        // Show most recent events first
-                        for (int i = liveAudits.Count - 1; i >= 0; i--)
-                        {
-                            AuditLogs.Add(liveAudits[i]);
-                        }
                         populatedFromLiveChain = true;
-                    }
                 }
             }
 
-            if (!populatedFromLiveChain)
+            RunOnUiThread(() =>
             {
-                AuditLogs.Clear();
-                foreach (var a in fallbackAudits) AuditLogs.Add(a);
-            }
+                Capabilities.Clear();
+                foreach (var c in caps) Capabilities.Add(c);
 
-            StatusMessage = populatedFromLiveChain
-                ? $"Security status synchronized — {AuditLogs.Count} tamper-evident cryptographic audit records verified."
-                : "Security status updated — AppContainer Job Objects and capability gates active.";
+                AuditLogs.Clear();
+                if (populatedFromLiveChain)
+                {
+                    for (int i = liveAudits.Count - 1; i >= 0; i--)
+                        AuditLogs.Add(liveAudits[i]);
+                }
+                else
+                {
+                    foreach (var a in fallbackAudits) AuditLogs.Add(a);
+                }
+
+                StatusMessage = populatedFromLiveChain
+                    ? $"Security status synchronized — {AuditLogs.Count} tamper-evident cryptographic audit records verified."
+                    : "Security status updated — AppContainer Job Objects and capability gates active.";
+            });
+            DashboardLogger.Info(LogSource, $"Security status loaded (liveChain={populatedFromLiveChain}, records={AuditLogs.Count})");
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Security monitor error: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"Security monitor error: {ex.Message}");
+            DashboardLogger.Error(LogSource, "Security monitor load failed", ex);
         }
         finally
         {
-            IsBusy = false;
+            RunOnUiThread(() => IsBusy = false);
+        }
+    }
+
+    /// <summary>
+    /// Verifies cryptographic integrity of the engine's SHA-256 audit chain via IPC (FR-062).
+    /// </summary>
+    public async Task<bool> VerifyAuditChainAsync()
+    {
+        try
+        {
+            string resp = await _ipc.VerifyAuditChainAsync();
+            using var doc = JsonDocument.Parse(resp);
+            bool valid = doc.RootElement.TryGetProperty("valid", out var v) && v.GetBoolean();
+            RunOnUiThread(() =>
+            {
+                IsAuditChainValid = valid;
+                AuditChainStatusText = valid
+                    ? "✓ SHA-256 Audit Chain Verified (Tamper-Free)"
+                    : "✗ Audit Chain Verification FAILED";
+                StatusMessage = AuditChainStatusText;
+            });
+            DashboardLogger.Info(LogSource, $"VerifyAuditChain result: valid={valid}");
+            return valid;
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() =>
+            {
+                IsAuditChainValid = false;
+                AuditChainStatusText = $"✗ Audit verification error: {ex.Message}";
+                StatusMessage = AuditChainStatusText;
+            });
+            DashboardLogger.Error(LogSource, "VerifyAuditChain failed", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Checks a widget domain against the Rust NetworkPolicyFirewall via IPC (FR-063).
+    /// </summary>
+    public async Task<(bool Allowed, string Reason)> CheckFirewallAsync(string widgetId, string domain, uint maxRequestsPerMin = 60)
+    {
+        try
+        {
+            string resp = await _ipc.CheckNetworkFirewallAsync(widgetId, domain, maxRequestsPerMin);
+            using var doc = JsonDocument.Parse(resp);
+            bool allowed = doc.RootElement.TryGetProperty("allowed", out var a) && a.GetBoolean();
+            string reason = doc.RootElement.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String
+                ? (r.GetString() ?? "")
+                : (allowed ? "Allowed by firewall policy" : "Blocked by firewall policy");
+            DashboardLogger.Info(LogSource, $"CheckFirewall widget='{widgetId}' domain='{domain}' -> allowed={allowed}");
+            return (allowed, reason);
+        }
+        catch (Exception ex)
+        {
+            DashboardLogger.Error(LogSource, $"CheckFirewall failed for '{domain}'", ex);
+            return (false, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Evaluates telemetry alert thresholds via Rust TelemetryAlertEvaluator IPC (FR-063).
+    /// </summary>
+    public async Task<int> EvaluateAlertsAsync(double cpuWarn = 80.0, double cpuCrit = 95.0, double memWarnMb = 12000.0, double memCritMb = 15000.0)
+    {
+        try
+        {
+            string resp = await _ipc.EvaluateTelemetryAlertsAsync(cpuWarn, cpuCrit, memWarnMb, memCritMb);
+            using var doc = JsonDocument.Parse(resp);
+            int count = doc.RootElement.TryGetProperty("alert_count", out var c) && c.TryGetInt32(out var val) ? val : 0;
+            DashboardLogger.Info(LogSource, $"EvaluateTelemetryAlerts -> alert_count={count}");
+            return count;
+        }
+        catch (Exception ex)
+        {
+            DashboardLogger.Error(LogSource, "EvaluateTelemetryAlerts failed", ex);
+            return -1;
+        }
+    }
+
+    private void RunOnUiThread(Action action)
+    {
+        if (_dispatcherQueue is not null && !_dispatcherQueue.HasThreadAccess)
+        {
+            _dispatcherQueue.TryEnqueue(() => action());
+        }
+        else if (_dispatcherQueue is not null)
+        {
+            action();
+        }
+        else
+        {
+            lock (_uiSyncLock)
+            {
+                action();
+            }
         }
     }
 }

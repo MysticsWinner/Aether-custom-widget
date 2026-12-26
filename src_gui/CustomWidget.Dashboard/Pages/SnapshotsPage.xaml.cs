@@ -27,8 +27,14 @@ public sealed partial class SnapshotsPage : Page
             }
         };
 
+        this.Loaded += (_, _) =>
+        {
+            _ = _vm.LoadSnapshotsCommand.ExecuteAsync(null);
+            DashboardLogger.Debug(LogSource, "SnapshotsPage loaded & refreshing snapshots");
+        };
+
         this.Unloaded += (_, _) => DashboardLogger.Debug(LogSource, "SnapshotsPage unloaded");
-        DashboardLogger.Debug(LogSource, "SnapshotsPage loaded");
+        DashboardLogger.Debug(LogSource, "SnapshotsPage constructed");
     }
 
     private void RefreshBtn_Click(object sender, RoutedEventArgs e)

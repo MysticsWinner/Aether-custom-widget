@@ -51,15 +51,23 @@ public sealed partial class DiagnosticsPage : Page
         // 500ms timer to refresh UI stats and optionally hot-reload log file if selected
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _refreshTimer.Tick += RefreshUI;
-        _refreshTimer.Start();
+
+        this.Loaded += (_, _) =>
+        {
+            RefreshLogsList();
+            RefreshUI(null, EventArgs.Empty);
+            if (!_refreshTimer.IsEnabled)
+                _refreshTimer.Start();
+            DashboardLogger.Debug(LogSource, "DiagnosticsPage loaded & timer started");
+        };
 
         this.Unloaded += (_, _) =>
         {
             _refreshTimer.Stop();
-            DashboardLogger.Debug(LogSource, "DiagnosticsPage unloaded");
+            DashboardLogger.Debug(LogSource, "DiagnosticsPage unloaded & timer paused");
         };
 
-        DashboardLogger.Debug(LogSource, "DiagnosticsPage loaded");
+        DashboardLogger.Debug(LogSource, "DiagnosticsPage constructed");
     }
 
     private void RefreshUI(object? sender, object e)
@@ -75,6 +83,8 @@ public sealed partial class DiagnosticsPage : Page
         {
             ErrorBadge.Visibility = Visibility.Collapsed;
         }
+
+        RuntimeHealthLine.Text = $"{_vm.IpcTelemetrySummary} | {_vm.GcStatusMessage}";
 
         // Auto-refresh log contents in viewer if active
         if (!string.IsNullOrEmpty(_selectedFilePath) && File.Exists(_selectedFilePath))
@@ -329,6 +339,59 @@ public sealed partial class DiagnosticsPage : Page
         if (CommandHistoryBox.SelectedItem is string cmd && !string.IsNullOrWhiteSpace(cmd))
         {
             CommandInput.Text = cmd;
+        }
+    }
+
+    private async void CollectGcBtn_Click(object sender, RoutedEventArgs e)
+    {
+        DashboardLogger.Info(LogSource, "Manual GC triggered from Diagnostics Hub");
+        await _vm.CollectGarbageCommand.ExecuteAsync(null);
+        LogStatusText.Text = _vm.GcStatusMessage;
+        RuntimeHealthLine.Text = $"{_vm.IpcTelemetrySummary} | {_vm.GcStatusMessage}";
+    }
+
+    private void AuditResidueBtn_Click(object sender, RoutedEventArgs e)
+    {
+        DashboardLogger.Info(LogSource, "Residue cleanup triggered from Diagnostics Hub");
+        _vm.RunResidueCleanup();
+        LogStatusText.Text = _vm.ResidueStatusMessage;
+        RuntimeHealthLine.Text = $"{_vm.IpcTelemetrySummary} | {_vm.ResidueStatusMessage}";
+    }
+
+    private async void RecordEventsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.IsRecordingEvents)
+        {
+            await _vm.StartEventRecordingAsync();
+            RecordEventsBtn.Content = "⏹ Stop Rec";
+            LogStatusText.Text = "Live event recording active...";
+        }
+        else
+        {
+            int count = await _vm.StopEventRecordingAsync();
+            RecordEventsBtn.Content = "⏺ Record Events";
+            LogStatusText.Text = $"Event recording stopped — captured {count} engine event(s).";
+        }
+    }
+
+    private async void PrometheusBtn_Click(object sender, RoutedEventArgs e)
+    {
+        string metrics = await _vm.FetchPrometheusMetricsAsync();
+        ResponseOutput.Text = metrics;
+        LogStatusText.Text = $"Loaded Prometheus metrics ({metrics.Length} chars).";
+    }
+
+    private void SupportBundleBtn_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string outPath = _vm.ExportDiagnosticBundleToFile(_logsDirectory);
+            LogStatusText.Text = $"✓ Exported support bundle '{Path.GetFileName(outPath)}'.";
+            RefreshLogsList();
+        }
+        catch (Exception ex)
+        {
+            LogStatusText.Text = $"✗ Bundle export failed: {ex.Message}";
         }
     }
 }

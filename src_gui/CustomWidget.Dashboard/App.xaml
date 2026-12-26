@@ -13,30 +13,42 @@
 
             <converters:BoolToTextConverter x:Key="BoolToTextConverter" />
 
-            <!-- Primary Accent -->
+            <!-- Primary Accent (mutated live by ThemeManagerService) -->
             <SolidColorBrush x:Key="AetherAccentBrush" Color="#00B4FF" />
-            <SolidColorBrush x:Key="AetherAccentMutedBrush" Color="#1A00B4FF" />
+            <SolidColorBrush x:Key="AetherAccentMutedBrush" Color="#2400B4FF" />
 
             <!-- Surface / Background -->
-            <SolidColorBrush x:Key="AetherSurfaceBrush" Color="#1A1C2E" />
-            <SolidColorBrush x:Key="AetherCardBrush" Color="#22243A" />
-            <SolidColorBrush x:Key="AetherCardHoverBrush" Color="#2A2D48" />
+            <SolidColorBrush x:Key="AetherSurfaceBrush" Color="#141625" />
+            <SolidColorBrush x:Key="AetherCardBrush" Color="#1E2034" />
+            <SolidColorBrush x:Key="AetherCardHoverBrush" Color="#272A44" />
+            <SolidColorBrush x:Key="AetherBorderBrush" Color="#33FFFFFF" />
+            <SolidColorBrush x:Key="AetherConsoleBgBrush" Color="#10121F" />
+            <SolidColorBrush x:Key="AetherConsoleFgBrush" Color="#ECEFF4" />
+            <SolidColorBrush x:Key="AetherProgressTrackBrush" Color="#26FFFFFF" />
 
             <!-- Semantic Colors -->
             <SolidColorBrush x:Key="AetherSuccessBrush" Color="#00E676" />
             <SolidColorBrush x:Key="AetherWarningBrush" Color="#FFB300" />
             <SolidColorBrush x:Key="AetherErrorBrush" Color="#FF5252" />
 
+            <!-- Muted Semantic Badge Backgrounds (100% crisp text contrast in all themes) -->
+            <SolidColorBrush x:Key="AetherBadgeAccentBgBrush" Color="#2600B4FF" />
+            <SolidColorBrush x:Key="AetherBadgeSuccessBgBrush" Color="#2400E676" />
+            <SolidColorBrush x:Key="AetherBadgeWarningBgBrush" Color="#26FFB300" />
+            <SolidColorBrush x:Key="AetherBadgeErrorBgBrush" Color="#26FF5252" />
+
             <!-- Metric-Specific Colors -->
             <SolidColorBrush x:Key="AetherCpuBrush" Color="#00D4FF" />
             <SolidColorBrush x:Key="AetherGpuBrush" Color="#E040FB" />
             <SolidColorBrush x:Key="AetherRamBrush" Color="#69F0AE" />
             <SolidColorBrush x:Key="AetherNetBrush" Color="#FFD740" />
+            <SolidColorBrush x:Key="AetherNetSentBrush" Color="#FF8A65" />
+            <SolidColorBrush x:Key="AetherRatingStarBrush" Color="#FFD700" />
 
             <!-- Text Colors -->
-            <SolidColorBrush x:Key="AetherTextPrimaryBrush" Color="#EAEAEA" />
-            <SolidColorBrush x:Key="AetherTextSecondaryBrush" Color="#9E9E9E" />
-            <SolidColorBrush x:Key="AetherTextDimBrush" Color="#616161" />
+            <SolidColorBrush x:Key="AetherTextPrimaryBrush" Color="#F1F5F9" />
+            <SolidColorBrush x:Key="AetherTextSecondaryBrush" Color="#B0BAC9" />
+            <SolidColorBrush x:Key="AetherTextDimBrush" Color="#8896AB" />
 
             <!-- Typography -->
             <x:Double x:Key="AetherFontSizeCaption">12</x:Double>
@@ -53,33 +65,33 @@
             <CornerRadius x:Key="AetherCardCornerRadius">8</CornerRadius>
             <CornerRadius x:Key="AetherBadgeCornerRadius">4</CornerRadius>
 
-            <!-- Metric card style for Overview gauges -->
+            <!-- Metric card style -->
             <Style x:Key="AetherMetricCard" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource AetherCardBrush}" />
-                <Setter Property="CornerRadius" Value="{ThemeResource AetherCardCornerRadius}" />
-                <Setter Property="Padding" Value="{ThemeResource AetherCardPadding}" />
-                <Setter Property="BorderBrush" Value="#33FFFFFF" />
+                <Setter Property="Background" Value="{StaticResource AetherCardBrush}" />
+                <Setter Property="CornerRadius" Value="{StaticResource AetherCardCornerRadius}" />
+                <Setter Property="Padding" Value="{StaticResource AetherCardPadding}" />
+                <Setter Property="BorderBrush" Value="{StaticResource AetherBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
             </Style>
 
             <!-- Status badge style -->
             <Style x:Key="AetherStatusBadge" TargetType="Border">
-                <Setter Property="CornerRadius" Value="{ThemeResource AetherBadgeCornerRadius}" />
+                <Setter Property="CornerRadius" Value="{StaticResource AetherBadgeCornerRadius}" />
                 <Setter Property="Padding" Value="8,4,8,4" />
             </Style>
 
             <!-- Section header text -->
             <Style x:Key="AetherSectionHeader" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="{ThemeResource AetherFontSizeSubtitle}" />
+                <Setter Property="FontSize" Value="{StaticResource AetherFontSizeSubtitle}" />
                 <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{ThemeResource AetherTextPrimaryBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource AetherTextPrimaryBrush}" />
                 <Setter Property="Margin" Value="0,24,0,12" />
             </Style>
 
             <!-- Dim caption text -->
             <Style x:Key="AetherCaptionText" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="{ThemeResource AetherFontSizeCaption}" />
-                <Setter Property="Foreground" Value="{ThemeResource AetherTextDimBrush}" />
+                <Setter Property="FontSize" Value="{StaticResource AetherFontSizeCaption}" />
+                <Setter Property="Foreground" Value="{StaticResource AetherTextDimBrush}" />
             </Style>
 
         </ResourceDictionary>

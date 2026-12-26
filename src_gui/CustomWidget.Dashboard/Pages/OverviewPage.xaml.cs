@@ -19,6 +19,7 @@ public sealed partial class OverviewPage : Page
     private const string LogSource = "OverviewPage";
     private readonly OverviewViewModel _vm;
     private readonly System.ComponentModel.PropertyChangedEventHandler _propertyChangedHandler;
+    private bool _isSubscribed;
 
     public OverviewPage()
     {
@@ -26,21 +27,41 @@ public sealed partial class OverviewPage : Page
         _vm = App.Services.GetRequiredService<OverviewViewModel>();
 
         _propertyChangedHandler = (_, _) => RefreshUI();
-        _vm.PropertyChanged += _propertyChangedHandler;
 
-        RefreshUI();
+        this.Loaded += (_, _) =>
+        {
+            if (!_isSubscribed)
+            {
+                _vm.PropertyChanged += _propertyChangedHandler;
+                _isSubscribed = true;
+            }
+            _vm.HydrateFromLatest();
+            RefreshUI();
+            DashboardLogger.Debug(LogSource, "OverviewPage loaded & subscribed");
+        };
 
         this.Unloaded += (_, _) =>
         {
-            _vm.PropertyChanged -= _propertyChangedHandler;
-            DashboardLogger.Debug(LogSource, "OverviewPage unloaded");
+            if (_isSubscribed)
+            {
+                _vm.PropertyChanged -= _propertyChangedHandler;
+                _isSubscribed = false;
+            }
+            DashboardLogger.Debug(LogSource, "OverviewPage unloaded & unsubscribed");
         };
 
-        DashboardLogger.Debug(LogSource, "OverviewPage loaded");
+        RefreshUI();
+        DashboardLogger.Debug(LogSource, "OverviewPage constructed");
     }
 
     private void RefreshUI()
     {
+        if (DispatcherQueue != null && !DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(RefreshUI);
+            return;
+        }
+
         // Update gauge values
         CpuPctText.Text = $"{_vm.CpuPct:F1}%";
         CpuBar.Value = _vm.CpuPct;
@@ -57,12 +78,14 @@ public sealed partial class OverviewPage : Page
         // Update status
         StatusText.Text = _vm.StatusText;
         VersionText.Text = _vm.EngineVersion;
+        ThemeBadgeText.Text = _vm.ActiveThemeBadge;
+        AlertInfoBar.IsOpen = _vm.HasActiveAlert;
+        AlertInfoBar.Message = _vm.ActiveAlertText;
         WidgetCountText.Text = _vm.ActiveWidgetCount.ToString();
         WidgetListText.Text = _vm.ActiveWidgetsText;
-        // B13 Fix: Derive subsystem count from ServicesViewModel.TotalKnownSubsystems
         SubsystemText.Text = ServicesViewModel.TotalKnownSubsystems.ToString();
 
-        // Ping / action result feedback (shown/hidden based on content)
+        // Ping / action result feedback
         if (!string.IsNullOrEmpty(_vm.PingResultText))
         {
             PingResultDisplay.Text = _vm.PingResultText;
@@ -105,6 +128,14 @@ public sealed partial class OverviewPage : Page
     {
         DashboardLogger.Info(LogSource, "Ping Engine clicked");
         _ = _vm.PingEngineCommand.ExecuteAsync(null);
+    }
+
+    private void PaletteBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Current.MainWindow is MainWindow mw)
+        {
+            _ = mw.ShowCommandPaletteAsync();
+        }
     }
 
     private static string FormatBytes(ulong bytes) => bytes switch

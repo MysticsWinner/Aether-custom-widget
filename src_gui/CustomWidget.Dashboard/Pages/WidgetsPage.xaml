@@ -17,7 +17,7 @@
 
                 <StackPanel Grid.Column="0" Spacing="4">
                     <TextBlock Text="Widget &amp; Plugin Manager" FontSize="26" FontWeight="Bold" Foreground="{StaticResource AetherTextPrimaryBrush}" />
-                    <TextBlock Text="Automatically scan folders, inspect plugin manifests, and manage active desktop widgets." FontSize="14" Foreground="{StaticResource AetherTextSecondaryBrush}" />
+                    <TextBlock Text="Automatically scan folders, inspect &amp; validate plugin manifests, and manage active desktop widgets." FontSize="14" Foreground="{StaticResource AetherTextSecondaryBrush}" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -34,7 +34,7 @@
                     <ColumnDefinition Width="320" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock x:Name="StatusText" Grid.Column="0" Text="" FontSize="13" Foreground="{StaticResource AetherTextSecondaryBrush}" VerticalAlignment="Center" />
+                <TextBlock x:Name="StatusText" Grid.Column="0" Text="" FontSize="13" Foreground="{StaticResource AetherTextSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
                 <TextBox x:Name="SearchBox" Grid.Column="1" PlaceholderText="Search plugins by name, ID, author..." TextChanged="SearchBox_TextChanged" Header="" />
             </Grid>
 
@@ -62,31 +62,33 @@
                                             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal" Spacing="10">
                                                     <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="16" Foreground="{StaticResource AetherTextPrimaryBrush}" />
-                                                    <Border CornerRadius="4" Padding="6,2,6,2" Background="{StaticResource AetherAccentBrush}" Opacity="0.15">
+                                                    <Border CornerRadius="4" Padding="6,2,6,2" Background="{StaticResource AetherBadgeAccentBgBrush}">
                                                         <TextBlock Text="{Binding Version}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AetherAccentBrush}" />
                                                     </Border>
                                                 </StackPanel>
 
-                                                <TextBlock Text="{Binding ManifestPath}" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherTextDimBrush}" IsTextSelectionEnabled="True" />
+                                                <TextBlock Text="{Binding ManifestPath}" FontSize="12" FontFamily="Consolas" Foreground="{StaticResource AetherTextDimBrush}" IsTextSelectionEnabled="True" TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Text="{Binding Description}" FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
                                             </StackPanel>
 
                                             <!-- Status Badge -->
-                                            <Border Grid.Column="2" CornerRadius="4" Padding="10,4,10,4" Background="{StaticResource AetherSuccessBrush}" Opacity="0.15" VerticalAlignment="Center">
+                                            <Border Grid.Column="2" CornerRadius="4" Padding="10,4,10,4" Background="{StaticResource AetherBadgeSuccessBgBrush}" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding State}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AetherSuccessBrush}" />
                                             </Border>
 
                                             <!-- Load / Unload Action Button & Settings Flyout -->
                                             <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                <Button Content="⚙" Tag="{Binding}" Padding="10,8,10,8" CornerRadius="6">
+                                                <Button Content="⚙" Tag="{Binding}" Padding="10,8,10,8" CornerRadius="6" ToolTipService.ToolTip="Quick Settings &amp; Diagnostics">
                                                     <Button.Flyout>
-                                                        <Flyout>
-                                                            <StackPanel Spacing="12" Width="240">
-                                                                <TextBlock Text="Quick Settings" FontWeight="Bold" FontSize="14" />
+                                                        <Flyout Opened="QuickSettingsFlyout_Opened">
+                                                            <StackPanel Spacing="12" Width="260">
+                                                                <TextBlock Text="Quick Settings" FontWeight="Bold" FontSize="14" Foreground="{StaticResource AetherTextPrimaryBrush}" />
                                                                 <TextBlock Text="Opacity" FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
                                                                 <Slider Minimum="0.1" Maximum="1.0" StepFrequency="0.05" Value="{Binding Opacity, Mode=TwoWay}" ValueChanged="OpacitySlider_ValueChanged" Tag="{Binding Id}" />
                                                                 <ToggleSwitch Header="Enable Widget" IsOn="{Binding Enabled, Mode=TwoWay}" Toggled="EnableToggle_Toggled" Tag="{Binding Id}" />
                                                                 <ToggleSwitch Header="Lock Position" IsOn="{Binding IsLocked, Mode=TwoWay}" Toggled="LockToggle_Toggled" Tag="{Binding Id}" />
+                                                                <Button Content="✓ Validate Manifest" Click="ValidateManifest_Click" Tag="{Binding ManifestPath}" HorizontalAlignment="Stretch" />
+                                                                <Button Content="⚡ Hot-Reload Widget" Click="HotReloadWidget_Click" Tag="{Binding Id}" HorizontalAlignment="Stretch" />
                                                                 <Button Content="Reset Settings" Click="ResetWidgetConfig_Click" Tag="{Binding Id}" HorizontalAlignment="Stretch" />
                                                                 <Button Content="Detailed Settings..." Click="DetailedSettings_Click" Tag="{Binding}" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" />
                                                             </StackPanel>
@@ -104,8 +106,8 @@
                         <!-- Empty State for Discovered Library -->
                         <StackPanel x:Name="DiscoveredEmptyState" Spacing="12" HorizontalAlignment="Center" Padding="0,40,0,40" Visibility="Collapsed">
                             <FontIcon Glyph="&#xE74C;" FontSize="48" Foreground="{StaticResource AetherTextDimBrush}" />
-                            <TextBlock Text="No plugin manifests found on disk" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource AetherTextSecondaryBrush}" HorizontalAlignment="Center" />
-                            <TextBlock Text="Click 'Auto-Discover Plugins' above or check your crates/ directory." FontSize="13" Foreground="{StaticResource AetherTextDimBrush}" HorizontalAlignment="Center" />
+                            <TextBlock Text="No plugin manifests found" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource AetherTextSecondaryBrush}" HorizontalAlignment="Center" />
+                            <TextBlock Text="Ensure Core Engine is running (Services pane) and click 'Auto-Discover Plugins' above." FontSize="13" Foreground="{StaticResource AetherTextDimBrush}" HorizontalAlignment="Center" />
                         </StackPanel>
                     </StackPanel>
                 </PivotItem>
@@ -137,20 +139,22 @@
                                                 <TextBlock Text="{Binding Id}" FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" IsTextSelectionEnabled="True" />
                                             </StackPanel>
 
-                                            <Border Grid.Column="2" CornerRadius="4" Padding="10,4,10,4" Background="{StaticResource AetherSuccessBrush}" Opacity="0.15" VerticalAlignment="Center">
+                                            <Border Grid.Column="2" CornerRadius="4" Padding="10,4,10,4" Background="{StaticResource AetherBadgeSuccessBgBrush}" VerticalAlignment="Center">
                                                 <TextBlock Text="RUNNING" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AetherSuccessBrush}" />
                                             </Border>
 
                                             <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                 <Button Content="⚙" Tag="{Binding}" Padding="10,6,10,6" CornerRadius="4">
                                                     <Button.Flyout>
-                                                        <Flyout>
-                                                            <StackPanel Spacing="12" Width="240">
-                                                                <TextBlock Text="Quick Widget Settings" FontWeight="Bold" FontSize="14" />
+                                                        <Flyout Opened="QuickSettingsFlyout_Opened">
+                                                            <StackPanel Spacing="12" Width="260">
+                                                                <TextBlock Text="Quick Widget Settings" FontWeight="Bold" FontSize="14" Foreground="{StaticResource AetherTextPrimaryBrush}" />
                                                                 <TextBlock Text="Opacity" FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" />
                                                                 <Slider Minimum="0.1" Maximum="1.0" StepFrequency="0.05" Value="{Binding Opacity, Mode=TwoWay}" ValueChanged="OpacitySlider_ValueChanged" Tag="{Binding Id}" />
                                                                 <ToggleSwitch Header="Enable Widget" IsOn="{Binding Enabled, Mode=TwoWay}" Toggled="EnableToggle_Toggled" Tag="{Binding Id}" />
                                                                 <ToggleSwitch Header="Lock Position" IsOn="{Binding IsLocked, Mode=TwoWay}" Toggled="LockToggle_Toggled" Tag="{Binding Id}" />
+                                                                <Button Content="🔎 Inspect Widget" Click="InspectWidget_Click" Tag="{Binding Id}" HorizontalAlignment="Stretch" />
+                                                                <Button Content="⚡ Hot-Reload Widget" Click="HotReloadWidget_Click" Tag="{Binding Id}" HorizontalAlignment="Stretch" />
                                                                 <Button Content="Reset Settings" Click="ResetWidgetConfig_Click" Tag="{Binding Id}" HorizontalAlignment="Stretch" />
                                                                 <Button Content="Detailed Settings..." Click="DetailedSettings_Click" Tag="{Binding}" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" />
                                                             </StackPanel>
@@ -176,13 +180,21 @@
                     </StackPanel>
                 </PivotItem>
 
-                <!-- Tab 3: 2D Visual Canvas Layout Editor (Phase 23.3) -->
+                <!-- Tab 3: 2D Visual Canvas Layout Editor -->
                 <PivotItem Header="2D Visual Canvas Editor">
                     <StackPanel Spacing="16" Margin="0,16,0,0">
                         <Border Style="{StaticResource AetherMetricCard}" Padding="16,12,16,12">
-                            <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
-                                <ToggleSwitch x:Name="SnapGridToggle" Header="Magnetic Grid Snap (16px)" IsOn="True" Toggled="SnapGridToggle_Toggled" />
-                                <TextBlock Text="Drag or nudge widgets on the 1920×1080 virtual desktop canvas with 8-point resize handles." VerticalAlignment="Center" Foreground="{StaticResource AetherTextSecondaryBrush}" FontSize="13" />
+                            <StackPanel Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
+                                    <ToggleSwitch x:Name="SnapGridToggle" Header="Magnetic Grid Snap (16px)" IsOn="True" Toggled="SnapGridToggle_Toggled" />
+                                    <TextBlock Text="Drag, nudge, or apply non-overlapping layout presets on the 1920×1080 virtual desktop canvas." VerticalAlignment="Center" Foreground="{StaticResource AetherTextSecondaryBrush}" FontSize="13" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Layout Presets:" FontSize="12" Foreground="{StaticResource AetherTextDimBrush}" VerticalAlignment="Center" />
+                                    <Button Content="📐 Top-Right Stack" Tag="top_right_stack" Click="ArrangePreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                                    <Button Content="🔲 Corner Dock" Tag="corner_dock" Click="ArrangePreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                                    <Button Content="➖ Horizontal Bar" Tag="horizontal_bar" Click="ArrangePreset_Click" Padding="10,4,10,4" CornerRadius="4" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 

@@ -25,8 +25,14 @@ public sealed partial class ProfilesPage : Page
                 StatusText.Text = _vm.StatusMessage;
         };
 
+        this.Loaded += (_, _) =>
+        {
+            _ = _vm.LoadProfilesCommand.ExecuteAsync(null);
+            DashboardLogger.Debug(LogSource, "ProfilesPage loaded & syncing active profile");
+        };
+
         this.Unloaded += (_, _) => DashboardLogger.Debug(LogSource, "ProfilesPage unloaded");
-        DashboardLogger.Debug(LogSource, "ProfilesPage loaded");
+        DashboardLogger.Debug(LogSource, "ProfilesPage constructed");
     }
 
     private void RefreshBtn_Click(object sender, RoutedEventArgs e)

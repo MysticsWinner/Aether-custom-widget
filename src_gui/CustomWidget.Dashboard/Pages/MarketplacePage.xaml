@@ -5,106 +5,123 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     NavigationCacheMode="Enabled">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24">
-        <StackPanel Spacing="20">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{StaticResource AetherPagePadding}">
+        <StackPanel Spacing="24" MaxWidth="920">
 
             <!-- ══════ Header Bar ══════ -->
-            <Grid>
+            <StackPanel Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="Widget Marketplace" FontSize="{StaticResource AetherFontSizeTitle}" FontWeight="Bold"
+                               Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                    <Border Background="{StaticResource AetherBadgeWarningBgBrush}" CornerRadius="10" Padding="10,3,10,3" VerticalAlignment="Center">
+                        <TextBlock Text="🚧 In Development" FontSize="11" FontWeight="Bold"
+                                   Foreground="{StaticResource AetherWarningBrush}" />
+                    </Border>
+                </StackPanel>
+                <TextBlock Text="Discover, verify Ed25519 digital signatures, and install community widget packages (.cwp archives)."
+                           FontSize="{StaticResource AetherFontSizeBody}"
+                           Foreground="{StaticResource AetherTextSecondaryBrush}" />
+            </StackPanel>
+
+            <!-- ══════ Under Development Notice Banner ══════ -->
+            <InfoBar x:Name="DevNoticeBar"
+                     IsOpen="True"
+                     IsClosable="False"
+                     Severity="Informational"
+                     Title="Marketplace is currently being developed"
+                     Message="This page is a preview placeholder while the remote Aether Widget Marketplace registry and signed .cwp distribution pipeline are being built. You can discover, load, validate, and manage built-in and local widget.toml plugins right now from the Widgets pane." />
+
+            <!-- ══════ Planned Capabilities Preview ══════ -->
+            <TextBlock Text="Planned Marketplace Capabilities" Style="{StaticResource AetherSectionHeader}" Margin="0,4,0,0" />
+
+            <Grid ColumnSpacing="16" RowSpacing="16">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                <StackPanel Grid.Column="0" Spacing="4">
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="Widget Marketplace" FontSize="26" FontWeight="Bold" Foreground="{StaticResource AetherTextPrimaryBrush}" />
-                        <Border Background="{StaticResource AetherSuccessBrush}" Opacity="0.2" CornerRadius="10" Padding="8,2,8,2" VerticalAlignment="Center">
-                            <TextBlock Text="🔒 Ed25519 Verified" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AetherSuccessBrush}" />
-                        </Border>
+                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource AetherMetricCard}">
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE72E;" FontSize="20" Foreground="{StaticResource AetherSuccessBrush}" />
+                            <TextBlock Text="Ed25519 Signed Packages" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                        </StackPanel>
+                        <TextBlock Text="Every community .cwp widget archive will be cryptographically verified against publisher Ed25519 keys and SHA-256 manifests before extraction."
+                                   FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <TextBlock Text="Discover, verify digital signatures, and install 3rd-party widget packages (.cwp archives)." FontSize="14" Foreground="{StaticResource AetherTextSecondaryBrush}" />
-                </StackPanel>
+                </Border>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button x:Name="RefreshBtn" Content="🔄 Refresh Catalog" Click="RefreshBtn_Click" Style="{StaticResource AccentButtonStyle}" Padding="14,8,14,8" CornerRadius="6" />
-                </StackPanel>
+                <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource AetherMetricCard}">
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE74C;" FontSize="20" Foreground="{StaticResource AetherAccentBrush}" />
+                            <TextBlock Text="Topological Dependency Resolver" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                        </StackPanel>
+                        <TextBlock Text="Automatic dependency-first package installation with cycle detection and pinned SemVer compatibility verification."
+                                   FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource AetherMetricCard}">
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE735;" FontSize="20" Foreground="{StaticResource AetherRatingStarBrush}" />
+                            <TextBlock Text="Community Ratings &amp; Crash-Free Telemetry" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                        </StackPanel>
+                        <TextBlock Text="Verified user reviews, star ratings, and opt-in crash-free session rates surfaced transparently on every plugin listing."
+                                   FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource AetherMetricCard}">
+                    <StackPanel Spacing="8">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE756;" FontSize="20" Foreground="{StaticResource AetherWarningBrush}" />
+                            <TextBlock Text="AppContainer Capability Preview" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                        </StackPanel>
+                        <TextBlock Text="Inspect exact requested capabilities (telemetry, settings, network allowlists) before approving installation into the sandbox."
+                                   FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
             </Grid>
 
-            <!-- ══════ Search & Category Filter Bar ══════ -->
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="200" />
-                </Grid.ColumnDefinitions>
-
-                <TextBox x:Name="SearchBox" Grid.Column="0" PlaceholderText="Search marketplace by name, author, capabilities..." TextChanged="SearchBox_TextChanged" />
-                <ComboBox x:Name="CategoryCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="CategoryCombo_SelectionChanged">
-                    <ComboBoxItem Content="All Categories" />
-                    <ComboBoxItem Content="Monitoring" />
-                    <ComboBoxItem Content="Productivity" />
-                    <ComboBoxItem Content="Utilities" />
-                </ComboBox>
-            </Grid>
-
-            <!-- Status bar -->
-            <TextBlock x:Name="StatusText" Text="Loading verified package catalog..." FontSize="13" Foreground="{StaticResource AetherTextSecondaryBrush}" />
-
-            <!-- ══════ Package Catalog Grid / ListView ══════ -->
-            <ListView x:Name="CatalogList" SelectionMode="None">
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <Border Style="{StaticResource AetherMetricCard}" Margin="0,0,0,12" Padding="18,16,18,16">
-                            <Grid ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <!-- Icon -->
-                                <FontIcon Grid.Column="0" Glyph="&#xE74C;" FontSize="32" Foreground="{StaticResource AetherAccentBrush}" VerticalAlignment="Center" />
-
-                                <!-- Main Package Details -->
-                                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="16" Foreground="{StaticResource AetherTextPrimaryBrush}" />
-                                        <Border CornerRadius="4" Padding="6,2,6,2" Background="{StaticResource AetherAccentBrush}" Opacity="0.15">
-                                            <TextBlock Text="{Binding Version}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AetherAccentBrush}" />
-                                        </Border>
-                                        <Border CornerRadius="4" Padding="6,2,6,2" Background="{StaticResource AetherSuccessBrush}" Opacity="0.15">
-                                            <TextBlock Text="✓ Signed" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AetherSuccessBrush}" />
-                                        </Border>
-                                        <Border CornerRadius="4" Padding="6,2,6,2" Background="{StaticResource AetherSuccessBrush}" Opacity="0.15">
-                                            <TextBlock Text="{Binding CrashFreeText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource AetherSuccessBrush}" />
-                                        </Border>
-                                    </StackPanel>
-
-                                    <TextBlock Text="{Binding Description}" FontSize="13" Foreground="{StaticResource AetherTextSecondaryBrush}" TextWrapping="Wrap" />
-
-                                    <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,4,0,0">
-                                        <TextBlock Text="{Binding AuthorText}" FontSize="11" Foreground="{StaticResource AetherTextDimBrush}" />
-                                        <TextBlock Text="{Binding CapabilitiesText}" FontSize="11" FontFamily="Consolas" Foreground="{StaticResource AetherAccentBrush}" />
-                                        <TextBlock Text="{Binding DownloadsText}" FontSize="11" Foreground="{StaticResource AetherTextDimBrush}" />
-                                    </StackPanel>
-                                </StackPanel>
-
-                                <!-- Rating Badge -->
-                                <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="2">
-                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                        <FontIcon Glyph="&#xE735;" FontSize="14" Foreground="#FFD700" />
-                                        <TextBlock Text="{Binding RatingText}" FontWeight="Bold" FontSize="14" Foreground="{StaticResource AetherTextPrimaryBrush}" />
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{StaticResource AetherTextDimBrush}" HorizontalAlignment="Right" />
-                                </StackPanel>
-
-                                <!-- Action Button -->
-                                <Button Grid.Column="3" Content="{Binding ButtonText}" Tag="{Binding}" Click="InstallBtn_Click" Style="{StaticResource AccentButtonStyle}" Padding="16,8,16,8" CornerRadius="6" VerticalAlignment="Center" />
-                            </Grid>
+            <!-- ══════ Built-In Bundled Plugins Preview (Read-Only Dummy Section) ══════ -->
+            <Border Style="{StaticResource AetherMetricCard}">
+                <StackPanel Spacing="12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="Bundled First-Party Plugins (Preview)" FontSize="16" FontWeight="SemiBold"
+                                       Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                            <TextBlock x:Name="StatusText" Text="Marketplace store browsing is under development — built-in widgets are already available locally in the Widgets pane."
+                                       FontSize="12" Foreground="{StaticResource AetherTextSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Border Grid.Column="1" Background="{StaticResource AetherBadgeAccentBgBrush}" CornerRadius="4" Padding="10,4,10,4" VerticalAlignment="Center">
+                            <TextBlock Text="PREVIEW ONLY" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AetherAccentBrush}" />
                         </Border>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+                    </Grid>
+
+                    <StackPanel Spacing="8" Margin="0,6,0,0">
+                        <TextBlock Text="•  System Pulse Telemetry (aether.plugin.system_pulse) — Live CPU, GPU, RAM &amp; alert badges"
+                                   FontSize="13" Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                        <TextBlock Text="•  Focus Clock &amp; Pomodoro (aether.plugin.focus_clock) — UTC clock and interactive Pomodoro timer"
+                                   FontSize="13" Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                        <TextBlock Text="•  Quick Notes &amp; Command Pad (aether.plugin.quick_notes) — Atomically persisted desktop sticky notes"
+                                   FontSize="13" Foreground="{StaticResource AetherTextPrimaryBrush}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
 
         </StackPanel>
     </ScrollViewer>

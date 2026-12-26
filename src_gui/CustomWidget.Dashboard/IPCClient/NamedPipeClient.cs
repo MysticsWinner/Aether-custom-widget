@@ -14,14 +14,15 @@ namespace CustomWidget.Dashboard.IPCClient;
 /// Named Pipe IPC Client connecting the WinUI 3 Management Dashboard
 /// to the Aether Core Engine Daemon via <c>\\.\pipe\CustomWidgetEngineControlPipe</c>.
 ///
-/// Features chunked memory-stream reading, cancellation token propagation,
-/// dynamic timeout controls, and structured error generation.
+/// Features split connect timeout (fast offline detection) vs I/O timeout (heavy commands),
+/// chunked memory-stream reading, cancellation token propagation, and structured error generation.
 /// </summary>
 public sealed class NamedPipeClient
 {
     private const string LogSource = "NamedPipeClient";
     private const string PipeName = "CustomWidgetEngineControlPipe";
     public const int DefaultConnectTimeoutMs = 500;
+    public const int DefaultIoTimeoutMs = 5000;
     private const int ChunkBufferSize = 8192;
     public const int MaxResponseBytes = 2 * 1024 * 1024;
 
@@ -33,20 +34,22 @@ public sealed class NamedPipeClient
 
     /// <summary>
     /// Sends a JSON command to the Aether core engine and returns the full JSON response string.
-    /// Opens a stateless pipe connection per call with configurable retries and exponential backoff.
+    /// Uses separate connect timeout (<paramref name="timeoutMs"/>) and read/write I/O timeout (<paramref name="ioTimeoutMs"/>)
+    /// so offline probes fail fast while multi-file commands never spuriously time out (FR-042).
     /// </summary>
-    /// <param name="commandJson">JSON command to write.</param>
-    /// <param name="ct">Optional cancellation token.</param>
-    /// <param name="timeoutMs">Timeout in milliseconds for pipe connection.</param>
-    /// <param name="maxRetries">Maximum retry attempts on transient connection/IO failures.</param>
-    /// <returns>JSON response from the engine, or an error JSON object on failure.</returns>
-    public async Task<string> SendCommandAsync(string commandJson, CancellationToken ct = default, int timeoutMs = DefaultConnectTimeoutMs, int maxRetries = 2)
+    public async Task<string> SendCommandAsync(
+        string commandJson,
+        CancellationToken ct = default,
+        int timeoutMs = DefaultConnectTimeoutMs,
+        int maxRetries = 2,
+        int ioTimeoutMs = DefaultIoTimeoutMs)
     {
         if (string.IsNullOrWhiteSpace(commandJson))
             return BuildErrorJson("Command string is empty.");
 
-        // TD-004 Fix: Offload kernel NamedPipeClientStream probing to the thread-pool so
-        // callers invoking from the WinUI 3 UI synchronization context never experience startup stalls.
+        int effectiveConnectTimeout = Math.Max(50, timeoutMs);
+        int effectiveIoTimeout = Math.Max(effectiveConnectTimeout, ioTimeoutMs);
+
         return await Task.Run(async () =>
         {
             int attempt = 0;
@@ -60,24 +63,28 @@ public sealed class NamedPipeClient
                         direction: PipeDirection.InOut,
                         options: PipeOptions.Asynchronous);
 
-                    using var timeoutCts = new CancellationTokenSource(timeoutMs);
-                    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+                    // Phase 1: Connect with fast connect timeout
+                    using (var connectTimeoutCts = new CancellationTokenSource(effectiveConnectTimeout))
+                    using (var linkedConnectCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectTimeoutCts.Token))
+                    {
+                        DashboardLogger.Trace(LogSource, $"Connecting to pipe '{PipeName}' (attempt {attempt + 1}/{maxRetries + 1}, connectTimeout={effectiveConnectTimeout}ms)");
+                        await pipeStream.ConnectAsync(effectiveConnectTimeout, linkedConnectCts.Token).ConfigureAwait(false);
+                        DashboardLogger.Trace(LogSource, "Pipe connected");
+                    }
 
-                    DashboardLogger.Trace(LogSource, $"Connecting to pipe '{PipeName}' (attempt {attempt + 1}/{maxRetries + 1}, timeout={timeoutMs}ms)");
-                    await pipeStream.ConnectAsync(timeoutMs, linkedCts.Token).ConfigureAwait(false);
-                    DashboardLogger.Trace(LogSource, "Pipe connected");
+                    // Phase 2: Write + Read with generous I/O timeout
+                    using var ioTimeoutCts = new CancellationTokenSource(effectiveIoTimeout);
+                    using var linkedIoCts = CancellationTokenSource.CreateLinkedTokenSource(ct, ioTimeoutCts.Token);
 
-                    // Write newline-framed command
                     byte[] commandBytes = Encoding.UTF8.GetBytes(FrameCommand(commandJson));
-                    await pipeStream.WriteAsync(commandBytes, linkedCts.Token).ConfigureAwait(false);
-                    await pipeStream.FlushAsync(linkedCts.Token).ConfigureAwait(false);
+                    await pipeStream.WriteAsync(commandBytes, linkedIoCts.Token).ConfigureAwait(false);
+                    await pipeStream.FlushAsync(linkedIoCts.Token).ConfigureAwait(false);
 
-                    // Read response — loop until terminating newline '\n' or EOF (supports arbitrarily large multi-chunk JSON payloads)
                     using var ms = new MemoryStream();
                     byte[] buffer = new byte[ChunkBufferSize];
 
                     int bytesRead;
-                    while ((bytesRead = await pipeStream.ReadAsync(buffer, linkedCts.Token).ConfigureAwait(false)) > 0)
+                    while ((bytesRead = await pipeStream.ReadAsync(buffer, linkedIoCts.Token).ConfigureAwait(false)) > 0)
                     {
                         if (ms.Length + bytesRead > MaxResponseBytes)
                         {
@@ -103,7 +110,7 @@ public sealed class NamedPipeClient
                 }
                 catch (OperationCanceledException)
                 {
-                    DashboardLogger.Debug(LogSource, "Pipe connection timed out");
+                    DashboardLogger.Debug(LogSource, "Pipe connection/IO timed out");
                     return BuildErrorJson("Connection timed out — is the core engine running?");
                 }
                 catch (TimeoutException)

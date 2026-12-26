@@ -1,23 +1,35 @@
+// Copyright (c) Aether Platform. Licensed under the MIT License.
+
+using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CustomWidget.Dashboard.Models;
 using CustomWidget.Dashboard.Services;
 using CustomWidget.Dashboard.Services.Interfaces;
+using Microsoft.UI.Dispatching;
 
 namespace CustomWidget.Dashboard.ViewModels;
 
 /// <summary>
-/// ViewModel for the Widgets management page — lists discovered plugin manifests and running widgets.
-/// Dynamically queries the Core Engine IPC daemon for real filesystem discovery and status.
+/// ViewModel for the Widgets management page — lists discovered plugin manifests and running widgets,
+/// supports manifest validation, linting, inspection, hot-reload, and 2D canvas editing.
+/// All collection mutations are marshaled cleanly onto the UI thread (FR-049..FR-055).
 /// </summary>
-public partial class WidgetsViewModel : ObservableObject
+public partial class WidgetsViewModel : ObservableObject, IDisposable
 {
     private const string LogSource = "WidgetsViewModel";
 
     private readonly IAetherIpcService _ipc;
     private readonly ITelemetryPollerService _poller;
     private readonly IWidgetSettingsService _settingsService;
+    private readonly DispatcherQueue? _dispatcherQueue;
+    private readonly object _uiSyncLock = new();
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _statusMessage = "";
@@ -26,11 +38,9 @@ public partial class WidgetsViewModel : ObservableObject
     [ObservableProperty] private int _snapGridSize = 16;
     [ObservableProperty] private bool _snapToGridEnabled = true;
 
-    // B7 Fix: Search debounce CTS — cancels pending discovery on new keystrokes
     private CancellationTokenSource? _searchDebounceCts;
-
-    // B6 Fix: Track last known active widget set to avoid unnecessary collection rebuilds
     private HashSet<string> _lastActiveWidgetSet = new();
+    private bool _disposed;
 
     public ObservableCollection<WidgetInfo> Widgets { get; } = new();
     public ObservableCollection<WidgetInfo> DiscoveredWidgets { get; } = new();
@@ -43,22 +53,47 @@ public partial class WidgetsViewModel : ObservableObject
         _poller = poller;
         _settingsService = settingsService;
 
-        _poller.OnNewSample += _ =>
+        try
         {
-            IsConnected = _ipc.IsConnected;
-            RefreshRunningWidgets();
-        };
+            _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        }
+        catch
+        {
+            // Headless unit test environment
+        }
+
+        _poller.OnNewSample += OnNewSample;
+        _poller.OnConnectionChanged += OnConnectionChanged;
+
+        IsConnected = _ipc.IsConnected;
+        RefreshRunningWidgets();
 
         DashboardLogger.Debug(LogSource, "WidgetsViewModel initialized — starting initial discovery");
         _ = DiscoverWidgetsAsync();
     }
 
+    private void OnNewSample(TelemetrySample sample)
+    {
+        _ = sample;
+        IsConnected = _ipc.IsConnected;
+        RefreshRunningWidgets();
+    }
+
+    private void OnConnectionChanged(bool connected)
+    {
+        IsConnected = connected;
+        if (connected)
+        {
+            RefreshRunningWidgets();
+            _ = DiscoverWidgetsAsync();
+        }
+    }
+
     /// <summary>
-    /// B7 Fix: Debounce search by 300ms to avoid IPC flooding on each keystroke.
+    /// Debounces search input by 300ms and runs discovery with UI-thread marshaling (FR-050).
     /// </summary>
     partial void OnSearchQueryChanged(string value)
     {
-        // Cancel any pending debounced search
         _searchDebounceCts?.Cancel();
         _searchDebounceCts?.Dispose();
         _searchDebounceCts = new CancellationTokenSource();
@@ -70,10 +105,10 @@ public partial class WidgetsViewModel : ObservableObject
         {
             try
             {
-                await Task.Delay(300, ct);
+                await Task.Delay(300, ct).ConfigureAwait(false);
                 if (!ct.IsCancellationRequested)
                 {
-                    await DiscoverWidgetsAsync();
+                    await DiscoverWidgetsAsync().ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) { /* Debounce cancelled — newer keystroke arrived */ }
@@ -83,114 +118,126 @@ public partial class WidgetsViewModel : ObservableObject
     [RelayCommand]
     public async Task DiscoverWidgetsAsync()
     {
-        IsBusy = true;
-        StatusMessage = "Scanning filesystem for widget.toml manifests...";
+        RunOnUiThread(() =>
+        {
+            IsBusy = true;
+            StatusMessage = "Scanning for widget.toml manifests via Core Engine...";
+        });
         DashboardLogger.Debug(LogSource, "Discovering widgets...");
+
         try
         {
-            var list = await _ipc.DiscoverWidgetsAsync();
-            DiscoveredWidgets.Clear();
-
+            var list = await _ipc.DiscoverWidgetsAsync().ConfigureAwait(false);
             string query = SearchQuery.Trim().ToLowerInvariant();
+            var activeIds = _poller.LastStatus?.ActiveWidgets.ToHashSet() ?? _lastActiveWidgetSet;
+            var filtered = new List<WidgetInfo>();
 
             foreach (var w in list)
             {
-                // Sync options from settings service
                 var opts = _settingsService.Load(w.Id);
                 w.Opacity = opts.Opacity;
                 w.Scale = opts.Scale;
                 w.IsLocked = opts.Locked;
                 w.Enabled = opts.Enabled;
+                if (activeIds.Contains(w.Id))
+                    w.IsLoaded = true;
 
                 if (string.IsNullOrEmpty(query) ||
                     w.Name.ToLowerInvariant().Contains(query) ||
                     w.Author.ToLowerInvariant().Contains(query) ||
                     w.Id.ToLowerInvariant().Contains(query))
                 {
-                    DiscoveredWidgets.Add(w);
+                    filtered.Add(w);
                 }
             }
 
-            StatusMessage = $"✓ Found {list.Count} plugin manifest(s) on disk.";
-            DashboardLogger.Info(LogSource, $"Widget discovery complete: {list.Count} total, {DiscoveredWidgets.Count} matching filter");
+            RunOnUiThread(() =>
+            {
+                DiscoveredWidgets.Clear();
+                foreach (var item in filtered)
+                    DiscoveredWidgets.Add(item);
+
+                StatusMessage = list.Count > 0
+                    ? $"✓ Found {list.Count} plugin manifest(s) ({filtered.Count} shown)."
+                    : (_ipc.IsConnected
+                        ? "No plugin manifests found in search directories."
+                        : "Engine offline — start the Core Engine from Services to discover plugins.");
+            });
+
+            DashboardLogger.Info(LogSource, $"Widget discovery complete: {list.Count} total, {filtered.Count} matching filter");
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Discovery failed: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Discovery failed: {ex.Message}");
             DashboardLogger.Error(LogSource, "Widget discovery failed", ex);
         }
         finally
         {
-            IsBusy = false;
+            RunOnUiThread(() => IsBusy = false);
         }
     }
 
-    /// <summary>
-    /// B6 Fix: Only rebuilds the Widgets collection when the active widget set actually changes.
-    /// Compares current active IDs against the last known set to avoid rebuilding 120x/minute.
-    /// </summary>
-    private void RefreshRunningWidgets()
+    public void RefreshRunningWidgets()
     {
         if (_poller.LastStatus is not { } status) return;
 
         var activeIds = status.ActiveWidgets.ToHashSet();
 
-        // B6 Fix: Skip rebuild if the active set hasn't changed
-        if (_lastActiveWidgetSet.SetEquals(activeIds))
+        RunOnUiThread(() =>
         {
-            // Only update IsLoaded flags on discovered widgets (lightweight operation)
+            if (_lastActiveWidgetSet.SetEquals(activeIds) && Widgets.Count == activeIds.Count)
+            {
+                foreach (var dw in DiscoveredWidgets)
+                {
+                    dw.IsLoaded = activeIds.Contains(dw.Id);
+                }
+                return;
+            }
+
+            DashboardLogger.Debug(LogSource, $"Active widget set changed: {string.Join(", ", activeIds)}");
+            _lastActiveWidgetSet = activeIds;
+
+            Widgets.Clear();
+            CanvasBoxes.Clear();
+            int idx = 0;
+            foreach (var widgetId in status.ActiveWidgets)
+            {
+                var opts = _settingsService.Load(widgetId);
+                string displayName = FormatWidgetName(widgetId);
+                Widgets.Add(new WidgetInfo
+                {
+                    Id = widgetId,
+                    Name = displayName,
+                    IsLoaded = true,
+                    Opacity = opts.Opacity,
+                    Scale = opts.Scale,
+                    IsLocked = opts.Locked,
+                    Enabled = opts.Enabled,
+                });
+                CanvasBoxes.Add(new CanvasWidgetBox
+                {
+                    WidgetId = widgetId,
+                    DisplayName = displayName,
+                    X = 96 + (idx % 3) * 360,
+                    Y = 96 + (idx / 3) * 240,
+                    Width = 320,
+                    Height = 200,
+                    IsLocked = opts.Locked,
+                });
+                idx++;
+            }
+
             foreach (var dw in DiscoveredWidgets)
             {
                 dw.IsLoaded = activeIds.Contains(dw.Id);
             }
-            return;
-        }
-
-        DashboardLogger.Debug(LogSource, $"Active widget set changed: {string.Join(", ", activeIds)}");
-        _lastActiveWidgetSet = activeIds;
-
-        // Full rebuild of running widgets list
-        Widgets.Clear();
-        CanvasBoxes.Clear();
-        int idx = 0;
-        foreach (var widgetId in status.ActiveWidgets)
-        {
-            var opts = _settingsService.Load(widgetId);
-            string displayName = FormatWidgetName(widgetId);
-            Widgets.Add(new WidgetInfo
-            {
-                Id = widgetId,
-                Name = displayName,
-                IsLoaded = true,
-                Opacity = opts.Opacity,
-                Scale = opts.Scale,
-                IsLocked = opts.Locked,
-                Enabled = opts.Enabled,
-            });
-            CanvasBoxes.Add(new CanvasWidgetBox
-            {
-                WidgetId = widgetId,
-                DisplayName = displayName,
-                X = 96 + (idx % 3) * 360,
-                Y = 96 + (idx / 3) * 240,
-                Width = 320,
-                Height = 200,
-                IsLocked = opts.Locked,
-            });
-            idx++;
-        }
-
-        // Cross-reference running status with discovered widgets list
-        foreach (var dw in DiscoveredWidgets)
-        {
-            dw.IsLoaded = activeIds.Contains(dw.Id);
-        }
+        });
     }
 
     [RelayCommand]
     private async Task ToggleWidgetLoadAsync(WidgetInfo? widget)
     {
-        if (widget is null || string.IsNullOrWhiteSpace(widget.ManifestPath)) return;
+        if (widget is null) return;
 
         DashboardLogger.Info(LogSource, $"Toggle widget load: {widget.Id} (currently loaded={widget.IsLoaded})");
 
@@ -198,7 +245,7 @@ public partial class WidgetsViewModel : ObservableObject
         {
             await UnloadWidgetAsync(widget.Id);
         }
-        else
+        else if (!string.IsNullOrWhiteSpace(widget.ManifestPath))
         {
             await LoadWidgetAsync(widget.ManifestPath);
         }
@@ -211,33 +258,36 @@ public partial class WidgetsViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(manifestPath)) return;
 
-        IsBusy = true;
-        StatusMessage = $"Loading {manifestPath}...";
+        RunOnUiThread(() =>
+        {
+            IsBusy = true;
+            StatusMessage = $"Loading {manifestPath}...";
+        });
         DashboardLogger.Info(LogSource, $"Loading widget: {manifestPath}");
         try
         {
-            string result = await _ipc.LoadWidgetAsync(manifestPath);
+            string result = await _ipc.LoadWidgetAsync(manifestPath).ConfigureAwait(false);
             bool success = result.Contains("\"status\":\"ok\"") || result.Contains("\"status\": \"ok\"");
-            StatusMessage = success
+            RunOnUiThread(() => StatusMessage = success
                 ? $"✓ Widget loaded: {manifestPath}"
-                : $"✗ Load failed: {result}";
+                : $"✗ Load failed: {result}");
 
             DashboardLogger.Info(LogSource, $"Load result: success={success}");
 
             if (success)
             {
-                await Task.Delay(300);
-                await DiscoverWidgetsAsync();
+                await Task.Delay(250).ConfigureAwait(false);
+                await DiscoverWidgetsAsync().ConfigureAwait(false);
             }
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error: {ex.Message}");
             DashboardLogger.Error(LogSource, $"LoadWidget error for '{manifestPath}'", ex);
         }
         finally
         {
-            IsBusy = false;
+            RunOnUiThread(() => IsBusy = false);
         }
     }
 
@@ -246,57 +296,182 @@ public partial class WidgetsViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(widgetId)) return;
 
-        IsBusy = true;
-        StatusMessage = $"Unloading {widgetId}...";
+        RunOnUiThread(() =>
+        {
+            IsBusy = true;
+            StatusMessage = $"Unloading {widgetId}...";
+        });
         DashboardLogger.Info(LogSource, $"Unloading widget: {widgetId}");
         try
         {
-            string result = await _ipc.UnloadWidgetAsync(widgetId);
+            string result = await _ipc.UnloadWidgetAsync(widgetId).ConfigureAwait(false);
             bool success = result.Contains("\"status\":\"ok\"") || result.Contains("\"status\": \"ok\"");
             if (success)
             {
-                StatusMessage = $"✓ Widget unloaded: {widgetId}";
-                var widget = Widgets.FirstOrDefault(w => w.Id == widgetId);
-                if (widget is not null)
-                    Widgets.Remove(widget);
+                RunOnUiThread(() =>
+                {
+                    StatusMessage = $"✓ Widget unloaded: {widgetId}";
+                    var widget = Widgets.FirstOrDefault(w => w.Id == widgetId);
+                    if (widget is not null)
+                        Widgets.Remove(widget);
+                    var box = CanvasBoxes.FirstOrDefault(b => b.WidgetId == widgetId);
+                    if (box is not null)
+                        CanvasBoxes.Remove(box);
+                    _lastActiveWidgetSet.Remove(widgetId);
+                    foreach (var dw in DiscoveredWidgets.Where(d => d.Id == widgetId))
+                        dw.IsLoaded = false;
+                });
 
-                await Task.Delay(300);
-                await DiscoverWidgetsAsync();
+                await Task.Delay(250).ConfigureAwait(false);
+                await DiscoverWidgetsAsync().ConfigureAwait(false);
             }
             else
             {
-                StatusMessage = $"✗ Unload failed: {result}";
+                RunOnUiThread(() => StatusMessage = $"✗ Unload failed: {result}");
             }
 
             DashboardLogger.Info(LogSource, $"Unload result: success={success}");
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error: {ex.Message}");
             DashboardLogger.Error(LogSource, $"UnloadWidget error for '{widgetId}'", ex);
         }
         finally
         {
-            IsBusy = false;
+            RunOnUiThread(() => IsBusy = false);
         }
     }
 
     [RelayCommand]
     private async Task ReloadAllAsync()
     {
-        IsBusy = true;
-        StatusMessage = "Reloading all widgets...";
+        RunOnUiThread(() =>
+        {
+            IsBusy = true;
+            StatusMessage = "Reloading all widgets...";
+        });
         DashboardLogger.Info(LogSource, "Reloading all widgets");
         try
         {
-            await _ipc.ReloadAllAsync();
-            StatusMessage = "✓ All widgets reloaded.";
-            await Task.Delay(500);
-            await DiscoverWidgetsAsync();
+            await _ipc.ReloadAllAsync().ConfigureAwait(false);
+            RunOnUiThread(() => StatusMessage = "✓ All widgets reloaded.");
+            await Task.Delay(300).ConfigureAwait(false);
+            await DiscoverWidgetsAsync().ConfigureAwait(false);
         }
         finally
         {
-            IsBusy = false;
+            RunOnUiThread(() => IsBusy = false);
+        }
+    }
+
+    /// <summary>
+    /// Validates a widget.toml manifest via Rust IPC (FR-054).
+    /// </summary>
+    public async Task<bool> ValidateManifestAsync(string? manifestPath)
+    {
+        if (string.IsNullOrWhiteSpace(manifestPath)) return false;
+
+        try
+        {
+            string resp = await _ipc.ValidateWidgetManifestAsync(manifestPath).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(resp);
+            bool valid = doc.RootElement.TryGetProperty("valid", out var v) && v.GetBoolean();
+            if (valid)
+            {
+                RunOnUiThread(() => StatusMessage = $"✓ Manifest valid: {manifestPath}");
+                DashboardLogger.Info(LogSource, $"Manifest validated cleanly: {manifestPath}");
+                return true;
+            }
+
+            var errList = new List<string>();
+            if (doc.RootElement.TryGetProperty("errors", out var errs) && errs.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var e in errs.EnumerateArray())
+                    errList.Add(e.GetString() ?? "");
+            }
+            string detail = errList.Count > 0 ? string.Join("; ", errList) : resp;
+            RunOnUiThread(() => StatusMessage = $"✗ Manifest invalid: {detail}");
+            DashboardLogger.Warn(LogSource, $"Manifest validation failed for '{manifestPath}': {detail}");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() => StatusMessage = $"✗ Validation error: {ex.Message}");
+            DashboardLogger.Error(LogSource, $"ValidateManifest error for '{manifestPath}'", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Lints a widget directory via Rust static security linter IPC (FR-054).
+    /// </summary>
+    public async Task<bool> LintWidgetDirectoryAsync(string? dirPath)
+    {
+        if (string.IsNullOrWhiteSpace(dirPath)) return false;
+
+        try
+        {
+            string resp = await _ipc.LintWidgetDirectoryAsync(dirPath).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(resp);
+            bool passed = doc.RootElement.TryGetProperty("passed", out var p) && p.GetBoolean();
+            RunOnUiThread(() => StatusMessage = passed
+                ? $"✓ Security & structure lint passed for '{dirPath}'."
+                : $"✗ Lint failed for '{dirPath}': {resp}");
+            DashboardLogger.Info(LogSource, $"LintWidgetDirectory '{dirPath}' -> passed={passed}");
+            return passed;
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() => StatusMessage = $"✗ Lint error: {ex.Message}");
+            DashboardLogger.Error(LogSource, $"LintWidgetDirectory error for '{dirPath}'", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Inspects a running widget's bounds and render metrics via Rust IPC (FR-055).
+    /// </summary>
+    public async Task<string> InspectWidgetAsync(string? widgetId)
+    {
+        if (string.IsNullOrWhiteSpace(widgetId)) return "";
+
+        try
+        {
+            string resp = await _ipc.InspectWidgetAsync(widgetId).ConfigureAwait(false);
+            RunOnUiThread(() => StatusMessage = $"✓ Inspected widget '{widgetId}'.");
+            DashboardLogger.Info(LogSource, $"InspectWidget '{widgetId}': {resp}");
+            return resp;
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() => StatusMessage = $"✗ Inspect error: {ex.Message}");
+            DashboardLogger.Error(LogSource, $"InspectWidget error for '{widgetId}'", ex);
+            return "";
+        }
+    }
+
+    /// <summary>
+    /// Triggers a live hot-reload for a specific widget via Rust IPC (FR-055).
+    /// </summary>
+    [RelayCommand]
+    public async Task HotReloadWidgetAsync(string? widgetId)
+    {
+        if (string.IsNullOrWhiteSpace(widgetId)) return;
+
+        try
+        {
+            string resp = await _ipc.HotReloadWidgetAsync(widgetId).ConfigureAwait(false);
+            bool ok = resp.Contains("\"status\":\"ok\"") || resp.Contains("\"status\": \"ok\"");
+            RunOnUiThread(() => StatusMessage = ok
+                ? $"✓ Hot-reloaded widget '{widgetId}'."
+                : $"✗ Hot-reload failed: {resp}");
+            DashboardLogger.Info(LogSource, $"HotReloadWidget '{widgetId}' -> ok={ok}");
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() => StatusMessage = $"✗ Hot-reload error: {ex.Message}");
+            DashboardLogger.Error(LogSource, $"HotReloadWidget error for '{widgetId}'", ex);
         }
     }
 
@@ -304,16 +479,23 @@ public partial class WidgetsViewModel : ObservableObject
     private async Task ToggleWidgetLockAsync(string? widgetId)
     {
         string target = string.IsNullOrWhiteSpace(widgetId) ? "aether.plugin.system_pulse" : widgetId;
-        StatusMessage = $"Toggling lock for '{target}'...";
+        RunOnUiThread(() => StatusMessage = $"Toggling lock for '{target}'...");
         DashboardLogger.Debug(LogSource, $"Toggling lock: {target}");
         try
         {
             await _settingsService.ToggleLockAsync(target);
-            StatusMessage = $"✓ Lock state toggled for '{target}'.";
+            var updated = _settingsService.Load(target);
+            RunOnUiThread(() =>
+            {
+                foreach (var w in Widgets.Where(x => x.Id == target)) w.IsLocked = updated.Locked;
+                foreach (var w in DiscoveredWidgets.Where(x => x.Id == target)) w.IsLocked = updated.Locked;
+                foreach (var b in CanvasBoxes.Where(x => x.WidgetId == target)) b.IsLocked = updated.Locked;
+                StatusMessage = $"✓ Lock state {(updated.Locked ? "enabled" : "disabled")} for '{target}'.";
+            });
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error toggling lock: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error toggling lock: {ex.Message}");
             DashboardLogger.Error(LogSource, $"ToggleLock error for '{target}'", ex);
         }
     }
@@ -325,11 +507,16 @@ public partial class WidgetsViewModel : ObservableObject
         try
         {
             await _settingsService.SetOpacityAsync(args.widgetId, args.opacity);
-            StatusMessage = $"✓ Opacity updated to {args.opacity:P0} for '{args.widgetId}'.";
+            RunOnUiThread(() =>
+            {
+                foreach (var w in Widgets.Where(x => x.Id == args.widgetId)) w.Opacity = args.opacity;
+                foreach (var w in DiscoveredWidgets.Where(x => x.Id == args.widgetId)) w.Opacity = args.opacity;
+                StatusMessage = $"✓ Opacity updated to {args.opacity:P0} for '{args.widgetId}'.";
+            });
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error updating opacity: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error updating opacity: {ex.Message}");
             DashboardLogger.Error(LogSource, $"SetOpacity error for '{args.widgetId}'", ex);
         }
     }
@@ -344,11 +531,16 @@ public partial class WidgetsViewModel : ObservableObject
             var opts = _settingsService.Load(widgetId);
             bool next = !opts.Enabled;
             await _settingsService.SetEnabledAsync(widgetId, next);
-            StatusMessage = $"✓ Widget '{widgetId}' is now {(next ? "enabled" : "disabled")}.";
+            RunOnUiThread(() =>
+            {
+                foreach (var w in Widgets.Where(x => x.Id == widgetId)) w.Enabled = next;
+                foreach (var w in DiscoveredWidgets.Where(x => x.Id == widgetId)) w.Enabled = next;
+                StatusMessage = $"✓ Widget '{widgetId}' is now {(next ? "enabled" : "disabled")}.";
+            });
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error toggling widget state: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error toggling widget state: {ex.Message}");
             DashboardLogger.Error(LogSource, $"ToggleEnable error for '{widgetId}'", ex);
         }
     }
@@ -360,11 +552,11 @@ public partial class WidgetsViewModel : ObservableObject
         try
         {
             await _ipc.QuickSwapWidgetAsync(args.fromId, args.toId, "position");
-            StatusMessage = $"✓ Swapped desktop position between '{args.fromId}' and '{args.toId}'.";
+            RunOnUiThread(() => StatusMessage = $"✓ Swapped desktop position between '{args.fromId}' and '{args.toId}'.");
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error swapping positions: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error swapping positions: {ex.Message}");
             DashboardLogger.Error(LogSource, "QuickSwapPosition error", ex);
         }
     }
@@ -376,11 +568,11 @@ public partial class WidgetsViewModel : ObservableObject
         try
         {
             await _ipc.QuickSwapWidgetAsync(args.fromId, args.toId, "configuration");
-            StatusMessage = $"✓ Swapped configuration between '{args.fromId}' and '{args.toId}'.";
+            RunOnUiThread(() => StatusMessage = $"✓ Swapped configuration between '{args.fromId}' and '{args.toId}'.");
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error swapping configurations: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error swapping configurations: {ex.Message}");
             DashboardLogger.Error(LogSource, "QuickSwapConfig error", ex);
         }
     }
@@ -393,11 +585,21 @@ public partial class WidgetsViewModel : ObservableObject
         try
         {
             await _settingsService.ResetAsync(widgetId);
-            StatusMessage = $"✓ Configuration reset to defaults for '{widgetId}'.";
+            RunOnUiThread(() =>
+            {
+                foreach (var w in Widgets.Concat(DiscoveredWidgets).Where(x => x.Id == widgetId))
+                {
+                    w.Opacity = 1.0;
+                    w.Scale = 1.0;
+                    w.IsLocked = false;
+                    w.Enabled = true;
+                }
+                StatusMessage = $"✓ Configuration reset to defaults for '{widgetId}'.";
+            });
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error resetting config: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error resetting config: {ex.Message}");
             DashboardLogger.Error(LogSource, $"ResetConfig error for '{widgetId}'", ex);
         }
     }
@@ -406,16 +608,16 @@ public partial class WidgetsViewModel : ObservableObject
     private async Task ResetWidgetPositionAsync(string? widgetId)
     {
         string target = string.IsNullOrWhiteSpace(widgetId) ? "aether.plugin.system_pulse" : widgetId;
-        StatusMessage = $"Resetting position for '{target}'...";
+        RunOnUiThread(() => StatusMessage = $"Resetting position for '{target}'...");
         DashboardLogger.Debug(LogSource, $"ResetWidgetPosition: {target}");
         try
         {
             await _ipc.SetWidgetPositionAsync(target, 100, 100);
-            StatusMessage = $"✓ Position reset to default (100, 100) for '{target}'.";
+            RunOnUiThread(() => StatusMessage = $"✓ Position reset to default (100, 100) for '{target}'.");
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error resetting position: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error resetting position: {ex.Message}");
             DashboardLogger.Error(LogSource, $"ResetPosition error for '{target}'", ex);
         }
     }
@@ -423,30 +625,27 @@ public partial class WidgetsViewModel : ObservableObject
     [RelayCommand]
     private async Task ToggleDesktopWidgetAsync()
     {
-        StatusMessage = "Toggling desktop overlay widget...";
+        RunOnUiThread(() => StatusMessage = "Toggling desktop overlay widget...");
         DashboardLogger.Info(LogSource, "ToggleDesktopWidget");
         try
         {
             await _ipc.ToggleDesktopWidgetAsync();
-            StatusMessage = "✓ Desktop overlay widget toggled.";
+            RunOnUiThread(() => StatusMessage = "✓ Desktop overlay widget toggled.");
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✗ Error toggling overlay: {ex.Message}";
+            RunOnUiThread(() => StatusMessage = $"✗ Error toggling overlay: {ex.Message}");
             DashboardLogger.Error(LogSource, "ToggleDesktopWidget error", ex);
         }
     }
 
-    /// <summary>
-    /// Moves a widget on the 2D Visual Canvas Editor, applying magnetic grid snapping and alignment guide detection.
-    /// </summary>
     [RelayCommand]
     public async Task MoveCanvasWidgetAsync((string widgetId, int x, int y) args)
     {
         var box = CanvasBoxes.FirstOrDefault(b => b.WidgetId == args.widgetId);
         if (box is not null && box.IsLocked)
         {
-            StatusMessage = $"✗ Widget '{args.widgetId}' is locked on canvas.";
+            RunOnUiThread(() => StatusMessage = $"✗ Widget '{args.widgetId}' is locked on canvas.");
             return;
         }
 
@@ -454,45 +653,44 @@ public partial class WidgetsViewModel : ObservableObject
             ? CanvasWidgetBox.SnapToGrid(args.x, args.y, SnapGridSize)
             : (Math.Max(0, args.x), Math.Max(0, args.y));
 
-        if (box is not null)
+        RunOnUiThread(() =>
         {
-            box.X = finalX;
-            box.Y = finalY;
-            ActiveSnapGuides.Clear();
-            foreach (var guide in box.ComputeSnapGuides(CanvasBoxes))
+            if (box is not null)
             {
-                ActiveSnapGuides.Add(guide);
+                box.X = finalX;
+                box.Y = finalY;
+                ActiveSnapGuides.Clear();
+                foreach (var guide in box.ComputeSnapGuides(CanvasBoxes))
+                {
+                    ActiveSnapGuides.Add(guide);
+                }
             }
-        }
+        });
 
         await _ipc.SetWidgetPositionAsync(args.widgetId, finalX, finalY);
-        StatusMessage = $"✓ Canvas moved '{args.widgetId}' to ({finalX}, {finalY}).";
+        RunOnUiThread(() => StatusMessage = $"✓ Canvas moved '{args.widgetId}' to ({finalX}, {finalY}).");
     }
 
-    /// <summary>
-    /// Resizes a widget on the 2D Visual Canvas Editor using an 8-point resize handle.
-    /// </summary>
     [RelayCommand]
     public Task ResizeCanvasWidgetAsync((string widgetId, ResizeHandle handle, int deltaX, int deltaY) args)
     {
         var box = CanvasBoxes.FirstOrDefault(b => b.WidgetId == args.widgetId);
         if (box is null) return Task.CompletedTask;
 
-        box.ApplyResize(args.handle, args.deltaX, args.deltaY);
-        if (SnapToGridEnabled)
+        RunOnUiThread(() =>
         {
-            var (sw, sh) = CanvasWidgetBox.SnapToGrid(box.Width, box.Height, SnapGridSize);
-            box.Width = Math.Max(120, sw);
-            box.Height = Math.Max(80, sh);
-        }
-
-        StatusMessage = $"✓ Canvas resized '{args.widgetId}' to {box.Width}×{box.Height} px.";
+            box.ApplyResize(args.handle, args.deltaX, args.deltaY);
+            if (SnapToGridEnabled)
+            {
+                var (sw, sh) = CanvasWidgetBox.SnapToGrid(box.Width, box.Height, SnapGridSize);
+                box.Width = Math.Max(120, sw);
+                box.Height = Math.Max(80, sh);
+            }
+            StatusMessage = $"✓ Canvas resized '{args.widgetId}' to {box.Width}×{box.Height} px.";
+        });
         return Task.CompletedTask;
     }
 
-    /// <summary>
-    /// FR-020: Locks all currently loaded widgets and synchronizes canvas box lock flags.
-    /// </summary>
     [RelayCommand]
     public async Task LockAllWidgetsAsync()
     {
@@ -500,16 +698,16 @@ public partial class WidgetsViewModel : ObservableObject
         foreach (var w in targets)
         {
             await _settingsService.SetLockedAsync(w.Id, true);
-            w.IsLocked = true;
-            var box = CanvasBoxes.FirstOrDefault(b => b.WidgetId == w.Id);
-            if (box is not null) box.IsLocked = true;
+            RunOnUiThread(() =>
+            {
+                w.IsLocked = true;
+                var box = CanvasBoxes.FirstOrDefault(b => b.WidgetId == w.Id);
+                if (box is not null) box.IsLocked = true;
+            });
         }
-        StatusMessage = $"✓ Locked all {targets.Count} widget(s).";
+        RunOnUiThread(() => StatusMessage = $"✓ Locked all {targets.Count} widget(s).");
     }
 
-    /// <summary>
-    /// FR-020: Unlocks all currently loaded widgets and synchronizes canvas box lock flags.
-    /// </summary>
     [RelayCommand]
     public async Task UnlockAllWidgetsAsync()
     {
@@ -517,16 +715,16 @@ public partial class WidgetsViewModel : ObservableObject
         foreach (var w in targets)
         {
             await _settingsService.SetLockedAsync(w.Id, false);
-            w.IsLocked = false;
-            var box = CanvasBoxes.FirstOrDefault(b => b.WidgetId == w.Id);
-            if (box is not null) box.IsLocked = false;
+            RunOnUiThread(() =>
+            {
+                w.IsLocked = false;
+                var box = CanvasBoxes.FirstOrDefault(b => b.WidgetId == w.Id);
+                if (box is not null) box.IsLocked = false;
+            });
         }
-        StatusMessage = $"✓ Unlocked all {targets.Count} widget(s).";
+        RunOnUiThread(() => StatusMessage = $"✓ Unlocked all {targets.Count} widget(s).");
     }
 
-    /// <summary>
-    /// FR-020: Resets opacity to 1.0 (100%) across all currently loaded widgets.
-    /// </summary>
     [RelayCommand]
     public async Task ResetAllOpacityAsync()
     {
@@ -534,9 +732,108 @@ public partial class WidgetsViewModel : ObservableObject
         foreach (var w in targets)
         {
             await _settingsService.SetOpacityAsync(w.Id, 1.0);
-            w.Opacity = 1.0;
+            RunOnUiThread(() => w.Opacity = 1.0);
         }
-        StatusMessage = $"✓ Reset opacity to 100% for {targets.Count} widget(s).";
+        RunOnUiThread(() => StatusMessage = $"✓ Reset opacity to 100% for {targets.Count} widget(s).");
+    }
+
+    /// <summary>
+    /// Updates scale factor clamped to [0.5, 2.0] and syncs to disk + IPC (FR-090).
+    /// </summary>
+    public async Task<double> SetScaleAsync(string widgetId, double scale)
+    {
+        double clamped = Math.Round(Math.Clamp(scale, 0.5, 2.0), 2);
+        await _settingsService.SetScaleAsync(widgetId, clamped);
+        RunOnUiThread(() =>
+        {
+            foreach (var w in Widgets.Concat(DiscoveredWidgets).Where(x => x.Id == widgetId))
+                w.Scale = clamped;
+            StatusMessage = $"✓ Scale updated to {clamped:F2}x for '{widgetId}'.";
+        });
+        return clamped;
+    }
+
+    /// <summary>
+    /// Arranges all active canvas widgets into a guaranteed non-overlapping, 16px-grid-snapped
+    /// preset layout ("top_right_stack", "corner_dock", or "horizontal_bar") within 1920x1080 (FR-091).
+    /// </summary>
+    public async Task<int> ArrangeWidgetsPresetAsync(string presetName)
+    {
+        var boxes = CanvasBoxes.ToList();
+        if (boxes.Count == 0) return 0;
+
+        string key = (presetName ?? "top_right_stack").Trim().ToLowerInvariant();
+        int moved = 0;
+
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            var box = boxes[i];
+            int targetX;
+            int targetY;
+
+            switch (key)
+            {
+                case "horizontal_bar":
+                    targetX = 64 + i * (box.Width + 32);
+                    targetY = 64;
+                    if (targetX + box.Width > 1920)
+                    {
+                        targetX = 64 + (i % 4) * (box.Width + 32);
+                        targetY = 64 + (i / 4) * (box.Height + 32);
+                    }
+                    break;
+
+                case "corner_dock":
+                    (targetX, targetY) = (i % 4) switch
+                    {
+                        0 => (48, 48),
+                        1 => (1920 - box.Width - 48, 48),
+                        2 => (48, 1080 - box.Height - 64),
+                        _ => (1920 - box.Width - 48, 1080 - box.Height - 64),
+                    };
+                    break;
+
+                default: // top_right_stack
+                    targetX = 1920 - box.Width - 48;
+                    targetY = 48 + i * (box.Height + 24);
+                    break;
+            }
+
+            var (sx, sy) = CanvasWidgetBox.SnapToGrid(targetX, targetY, SnapGridSize);
+            sx = Math.Clamp(sx, 0, Math.Max(0, 1920 - box.Width));
+            sy = Math.Clamp(sy, 0, Math.Max(0, 1080 - box.Height));
+
+            RunOnUiThread(() =>
+            {
+                box.X = sx;
+                box.Y = sy;
+            });
+            await _ipc.SetWidgetPositionAsync(box.WidgetId, sx, sy);
+            moved++;
+        }
+
+        RunOnUiThread(() => StatusMessage = $"✓ Arranged {moved} widget(s) using '{key}' preset.");
+        DashboardLogger.Info(LogSource, $"Arranged {moved} widgets with preset '{key}'");
+        return moved;
+    }
+
+    private void RunOnUiThread(Action action)
+    {
+        if (_dispatcherQueue is not null && !_dispatcherQueue.HasThreadAccess)
+        {
+            _dispatcherQueue.TryEnqueue(() => action());
+        }
+        else if (_dispatcherQueue is not null)
+        {
+            action();
+        }
+        else
+        {
+            lock (_uiSyncLock)
+            {
+                action();
+            }
+        }
     }
 
     private static string FormatWidgetName(string id)
@@ -547,5 +844,15 @@ public partial class WidgetsViewModel : ObservableObject
             .Split(' ')
             .Select(w => w.Length > 0 ? char.ToUpper(w[0]) + w[1..] : w)
             .Aggregate((a, b) => $"{a} {b}");
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _poller.OnNewSample -= OnNewSample;
+        _poller.OnConnectionChanged -= OnConnectionChanged;
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
     }
 }

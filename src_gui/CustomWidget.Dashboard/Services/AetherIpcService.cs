@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,8 +13,8 @@ namespace CustomWidget.Dashboard.Services;
 
 /// <summary>
 /// High-level IPC service wrapping <see cref="IPCClient.NamedPipeClient"/>.
-/// Provides typed methods for every <c>ControlCommand</c> and tracks connection state.
-/// All telemetry data is real — sourced from the Rust daemon's <c>SharedTelemetryCache</c>.
+/// Provides typed methods for every <c>ControlCommand</c>, lock-free latency/error telemetry,
+/// and tracks connection state.
 /// </summary>
 public sealed class AetherIpcService : IAetherIpcService
 {
@@ -21,36 +22,57 @@ public sealed class AetherIpcService : IAetherIpcService
     private readonly IPCClient.NamedPipeClient _pipe = new();
     private volatile bool _isConnected;
     private string _lastEngineVersion = "";
+    private long _totalRequests;
+    private long _failedRequests;
+    private long _totalLatencyMicros;
+    private volatile string _lastErrorMessage = "";
 
-    /// <summary>
-    /// True if the last IPC call succeeded (engine is reachable).
-    /// </summary>
     public bool IsConnected => _isConnected;
-
-    /// <summary>
-    /// Last known engine version string from a successful GetStatus response.
-    /// </summary>
     public string LastEngineVersion => _lastEngineVersion;
+    public long TotalRequests => Interlocked.Read(ref _totalRequests);
+    public long FailedRequests => Interlocked.Read(ref _failedRequests);
+    public double AverageLatencyMs
+    {
+        get
+        {
+            long count = Interlocked.Read(ref _totalRequests);
+            if (count == 0) return 0.0;
+            return Math.Round((Interlocked.Read(ref _totalLatencyMicros) / (double)count) / 1000.0, 2);
+        }
+    }
+    public string LastErrorMessage => _lastErrorMessage;
 
-    /// <summary>
-    /// Sends a <c>GetStatus</c> command and deserializes the real telemetry response.
-    /// </summary>
+    private void RecordRequest(bool success, long elapsedMicros, string? errorMessage = null)
+    {
+        Interlocked.Increment(ref _totalRequests);
+        Interlocked.Add(ref _totalLatencyMicros, elapsedMicros);
+        if (!success)
+        {
+            Interlocked.Increment(ref _failedRequests);
+            if (!string.IsNullOrWhiteSpace(errorMessage))
+                _lastErrorMessage = errorMessage;
+        }
+    }
+
     public async Task<EngineStatus?> GetStatusAsync(CancellationToken ct = default)
     {
+        var sw = Stopwatch.StartNew();
         try
         {
             var cmd = new GetStatusCommand();
             string response = await _pipe.SendCommandAsync(cmd.ToJson(), ct).ConfigureAwait(false);
+            sw.Stop();
 
             if (string.IsNullOrWhiteSpace(response))
             {
+                RecordRequest(false, sw.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, "Empty GetStatus response");
                 SetConnectionState(false, "GetStatusAsync: empty response");
                 return null;
             }
 
-            // B16 Fix: Use JSON parsing instead of string-contains for reliable error detection
             if (IsErrorResponse(response))
             {
+                RecordRequest(false, sw.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, ExtractErrorMessage(response));
                 SetConnectionState(false, "GetStatusAsync: error response");
                 return null;
             }
@@ -58,64 +80,79 @@ public sealed class AetherIpcService : IAetherIpcService
             var status = JsonSerializer.Deserialize<EngineStatus>(response);
             if (status is not null && status.Status != "error")
             {
+                RecordRequest(true, sw.ElapsedTicks * 1_000_000 / Stopwatch.Frequency);
                 SetConnectionState(true, "GetStatusAsync: valid status received");
                 if (!string.IsNullOrEmpty(status.EngineVersion))
                     _lastEngineVersion = status.EngineVersion;
                 return status;
             }
 
+            RecordRequest(false, sw.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, "Invalid status payload");
             SetConnectionState(false, "GetStatusAsync: null or error status deserialized");
             return null;
         }
         catch (Exception ex)
         {
+            sw.Stop();
+            RecordRequest(false, sw.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, ex.Message);
             DashboardLogger.Debug(LogSource, $"GetStatusAsync failed: {ex.Message}");
             SetConnectionState(false, $"GetStatusAsync: exception — {ex.Message}");
             return null;
         }
     }
 
-    /// <summary>
-    /// Sends a <c>Ping</c> command and returns true if the engine responds with <c>Pong</c>.
-    /// </summary>
     public async Task<bool> PingAsync(CancellationToken ct = default)
     {
+        var sw = Stopwatch.StartNew();
         DashboardLogger.Debug(LogSource, "Sending Ping command...");
         try
         {
             var cmd = new PingCommand();
             string response = await _pipe.SendCommandAsync(cmd.ToJson(), ct).ConfigureAwait(false);
-            _isConnected = response.Contains("pong", StringComparison.OrdinalIgnoreCase);
-            DashboardLogger.Debug(LogSource, $"Ping result: connected={_isConnected}");
+            sw.Stop();
+            bool ok = response.Contains("pong", StringComparison.OrdinalIgnoreCase);
+            RecordRequest(ok, sw.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, ok ? null : ExtractErrorMessage(response));
+            SetConnectionState(ok, ok ? "Ping: pong received" : "Ping: no pong");
+            DashboardLogger.Debug(LogSource, $"Ping result: connected={_isConnected} ({sw.ElapsedMilliseconds}ms)");
             return _isConnected;
         }
         catch (Exception ex)
         {
+            sw.Stop();
+            RecordRequest(false, sw.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, ex.Message);
             DashboardLogger.Warn(LogSource, $"Ping failed: {ex.Message}");
-            _isConnected = false;
+            SetConnectionState(false, $"Ping exception: {ex.Message}");
             return false;
         }
     }
 
-    /// <summary>
-    /// Sends a raw JSON command string and returns the raw response.
-    /// Used by the Diagnostics IPC console.
-    /// </summary>
     public async Task<string> SendRawCommandAsync(string commandJson, CancellationToken ct = default)
     {
+        var sw = Stopwatch.StartNew();
         DashboardLogger.Debug(LogSource, $"SendRaw: {Truncate(commandJson, 120)}");
         try
         {
             string response = await _pipe.SendCommandAsync(commandJson, ct).ConfigureAwait(false);
-            // B16 Fix: Use JSON parsing instead of fragile string-contains for error detection
-            _isConnected = !IsErrorResponse(response);
-            DashboardLogger.Debug(LogSource, $"SendRaw response ({response.Length} chars): connected={_isConnected}");
+            sw.Stop();
+            bool isErr = IsErrorResponse(response);
+            RecordRequest(!isErr, sw.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, isErr ? ExtractErrorMessage(response) : null);
+            if (!isErr)
+            {
+                SetConnectionState(true, "SendRaw: ok response");
+            }
+            else if (IsTransportFailure(response))
+            {
+                SetConnectionState(false, "SendRaw: transport error");
+            }
+            DashboardLogger.Debug(LogSource, $"SendRaw response ({response.Length} chars, {sw.ElapsedMilliseconds}ms): ok={!isErr}");
             return response;
         }
         catch (Exception ex)
         {
+            sw.Stop();
+            RecordRequest(false, sw.ElapsedTicks * 1_000_000 / Stopwatch.Frequency, ex.Message);
             DashboardLogger.Error(LogSource, $"SendRaw failed for command: {Truncate(commandJson, 80)}", ex);
-            _isConnected = false;
+            SetConnectionState(false, $"SendRaw exception: {ex.Message}");
             return $"{{\"status\": \"error\", \"message\": \"{EscapeJsonString(ex.Message)}\"}}";
         }
     }
@@ -381,10 +418,25 @@ public sealed class AetherIpcService : IAetherIpcService
         }
     }
 
-    /// <summary>
-    /// B16 Fix: Reliably detect error responses using JSON parsing instead of fragile string-contains.
-    /// Falls back to string check if JSON parsing fails (e.g. for non-JSON responses).
-    /// </summary>
+    private static bool IsTransportFailure(string response)
+    {
+        return response.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+            || response.Contains("Pipe I/O error", StringComparison.OrdinalIgnoreCase)
+            || response.Contains("is the core engine running", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ExtractErrorMessage(string response)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(response);
+            if (doc.RootElement.TryGetProperty("message", out var msg))
+                return msg.GetString() ?? response;
+        }
+        catch { /* raw string fallback */ }
+        return Truncate(response, 160);
+    }
+
     private static bool IsErrorResponse(string response)
     {
         if (string.IsNullOrWhiteSpace(response)) return true;
@@ -401,7 +453,6 @@ public sealed class AetherIpcService : IAetherIpcService
         }
         catch
         {
-            // Fallback for non-JSON responses
             return response.Contains("\"status\"", StringComparison.OrdinalIgnoreCase) &&
                    response.Contains("\"error\"", StringComparison.OrdinalIgnoreCase);
         }

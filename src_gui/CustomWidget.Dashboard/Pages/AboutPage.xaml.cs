@@ -19,6 +19,12 @@ public sealed partial class AboutPage : Page
     {
         this.InitializeComponent();
         ViewModel = App.Services.GetRequiredService<AboutViewModel>();
-        DashboardLogger.Debug(LogSource, "AboutPage loaded");
+        this.Loaded += (_, _) =>
+        {
+            ViewModel.RefreshEngineVersion();
+            DashboardLogger.Debug(LogSource, "AboutPage loaded");
+        };
+        this.Unloaded += (_, _) => DashboardLogger.Debug(LogSource, "AboutPage unloaded");
+        DashboardLogger.Debug(LogSource, "AboutPage constructed");
     }
 }

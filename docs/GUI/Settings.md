@@ -4,7 +4,7 @@
 **Audience**: Application Developers.  
 **Prerequisites**: [Dashboard.md](Dashboard.md).  
 **Related Documents**: [Engine.md](../Core/Engine.md).  
-**Last Updated**: 2026-09-04  
+**Last Updated**: 2026-12-25  
 **Status**: Active / Production  
 **Owner**: Config & Settings Team  
 
@@ -39,6 +39,14 @@ The WinUI 3 Dashboard provides client-side per-widget display options management
 - `SetOpacityAsync(widgetId, opacity)`: Clamps opacity to `[0.0, 1.0]` and updates disk/IPC.
 - `SetScaleAsync(widgetId, scale)`: Clamps scale to `[0.1, ...]` and synchronises.
 - `SetEnabledAsync(widgetId, enabled)`: Toggles active widget status on disk and via IPC.
+
+---
+
+## 3. Dashboard Application Settings & Dynamic Themes (`SettingsViewModel` + `IThemeManagerService`)
+
+- **Atomic Persistence**: Dashboard preferences (`SelectedThemeId`, `PollingIntervalMs`, `AutoStartEngine`, `DevModeEnabled`, `AggressiveGcEnabled`, `CloudSyncEnabled`, `AiFeaturesEnabled`) are written atomically via `settings.json.tmp` → rename (`File.Move(..., overwrite: true)`), with corrupt-file fallback recovery to defaults.
+- **Extensible Multi-Theme Registry**: `ThemeManagerService` ships 5 built-in WCAG 2.1-verified themes (`dark`, `light`, `system`, `nord`, `high_contrast`) and supports adding new themes in code (`RegisterTheme`) or JSON (`RegisterThemeFromJson` / `ExportThemeJson`) with zero XAML edits required.
+- **Export / Import**: `SettingsViewModel.ExportSettingsJson()` and `ImportSettingsJson(json)` support roundtrip configuration backups.
 
 ---
 

@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.ObjectModel;
-using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using CustomWidget.Dashboard.Models;
@@ -12,8 +11,8 @@ namespace CustomWidget.Dashboard.Services;
 
 /// <summary>
 /// Captures and parses log output from the Aether core engine process.
-/// Subscribes to <see cref="IProcessManagerService.OnEngineOutput"/> to receive raw log lines,
-/// parses them into structured <see cref="LogEntry"/> objects.
+/// Routes disk persistence through <see cref="DashboardLogger"/> to eliminate concurrent
+/// file-sharing contention on <c>dashboard.log</c> (FR-070).
 /// </summary>
 public sealed partial class LogCollectorService : ILogCollectorService
 {
@@ -22,31 +21,13 @@ public sealed partial class LogCollectorService : ILogCollectorService
     private readonly IProcessManagerService _processManager;
     private readonly Microsoft.UI.Dispatching.DispatcherQueue? _dispatcherQueue;
 
-    /// <summary>
-    /// Circular buffer of parsed log entries (most recent last).
-    /// </summary>
     public ObservableCollection<LogEntry> Entries { get; } = new();
-
     public ObservableCollection<LogEntry> Logs => Entries;
 
-    /// <summary>
-    /// Maximum number of log entries retained.
-    /// </summary>
     public int MaxEntries { get; set; } = 1000;
-
-    /// <summary>
-    /// Count of WARN-level entries since last clear.
-    /// </summary>
     public int WarnCount { get; private set; }
-
-    /// <summary>
-    /// Count of ERROR-level entries since last clear.
-    /// </summary>
     public int ErrorCount { get; private set; }
 
-    /// <summary>
-    /// Fired when a new log entry is parsed.
-    /// </summary>
     public event Action<LogEntry>? OnNewEntry;
     public event Action<LogEntry>? OnNewLog;
 
@@ -63,9 +44,6 @@ public sealed partial class LogCollectorService : ILogCollectorService
         DashboardLogger.Debug(LogSource, $"LogCollectorService created (maxEntries={MaxEntries})");
     }
 
-    /// <summary>
-    /// Clears all collected log entries and resets counters.
-    /// </summary>
     public void Clear()
     {
         int prevCount = Entries.Count;
@@ -81,9 +59,6 @@ public sealed partial class LogCollectorService : ILogCollectorService
         return Task.CompletedTask;
     }
 
-    /// <summary>
-    /// Adds a manual log entry (e.g., from IPC console output).
-    /// </summary>
     public void AddManualEntry(string level, string target, string message)
     {
         var entry = new LogEntry
@@ -108,30 +83,28 @@ public sealed partial class LogCollectorService : ILogCollectorService
         AddEntry(entry);
     }
 
-    private void WriteToDashboardLog(LogEntry entry)
+    private static void RouteToDashboardLogger(LogEntry entry)
     {
-        try
+        var level = entry.Level.ToUpperInvariant() switch
         {
-            string path = Path.Combine(_processManager.WorkspaceRoot, "logs", "dashboard.log");
-            File.AppendAllText(path, $"[{entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff}] [{entry.Level}] [{entry.Target}] {entry.Message}\n");
-        }
-        catch (Exception ex)
-        {
-            DashboardLogger.Warn(LogSource, $"Failed to write to dashboard.log: {ex.Message}");
-        }
+            "TRACE" => DashboardLogger.LogLevel.Trace,
+            "DEBUG" => DashboardLogger.LogLevel.Debug,
+            "WARN" => DashboardLogger.LogLevel.Warn,
+            "ERROR" => DashboardLogger.LogLevel.Error,
+            "FATAL" => DashboardLogger.LogLevel.Fatal,
+            _ => DashboardLogger.LogLevel.Info,
+        };
+        DashboardLogger.Log(level, $"Collector:{entry.Target}", entry.Message);
     }
 
     private void AddEntry(LogEntry entry)
     {
-        // B9 Fix: Move counter increments inside the dispatcher-enqueued block
-        // so they are synchronized with the ObservableCollection mutation.
         if (_dispatcherQueue is not null)
         {
             _dispatcherQueue.TryEnqueue(() =>
             {
                 try
                 {
-                    // B9 Fix: Counters now increment on the UI thread, consistent with collection
                     if (entry.Level == "WARN") WarnCount++;
                     if (entry.Level == "ERROR") ErrorCount++;
 
@@ -139,7 +112,7 @@ public sealed partial class LogCollectorService : ILogCollectorService
                     while (Entries.Count > MaxEntries)
                         Entries.RemoveAt(0);
 
-                    WriteToDashboardLog(entry);
+                    RouteToDashboardLogger(entry);
                     OnNewEntry?.Invoke(entry);
                     OnNewLog?.Invoke(entry);
                 }
@@ -161,19 +134,14 @@ public sealed partial class LogCollectorService : ILogCollectorService
                     Entries.RemoveAt(0);
             }
 
-            WriteToDashboardLog(entry);
+            RouteToDashboardLogger(entry);
             OnNewEntry?.Invoke(entry);
             OnNewLog?.Invoke(entry);
         }
     }
 
-    /// <summary>
-    /// Parses a Rust <c>tracing</c> log line into a structured <see cref="LogEntry"/>.
-    /// Expected format: <c>2026-08-04T05:56:00.123Z  INFO core_engine::ipc_server: Message here</c>
-    /// </summary>
     private static LogEntry ParseTracingLine(string line)
     {
-        // Try to match tracing format: TIMESTAMP LEVEL TARGET: MESSAGE
         var match = TracingLineRegex().Match(line);
         if (match.Success)
         {
@@ -187,7 +155,6 @@ public sealed partial class LogCollectorService : ILogCollectorService
             };
         }
 
-        // Fallback: treat the whole line as an INFO message
         return new LogEntry
         {
             Timestamp = DateTime.Now,
